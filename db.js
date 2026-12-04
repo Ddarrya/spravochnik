@@ -4,7 +4,7 @@
    ===================================================================== */
 'use strict';
 (function () {
-  const VERSION = '3.0';
+  const VERSION = '3.0.3';
   const CFG = window.SPR_CONFIG || {};
   const ROLE_NAMES = {admin: 'администратор', editor: 'редактор', viewer: 'просмотр', pending: 'нет доступа'};
   const UNDER_FLOOR = '00';
@@ -25,6 +25,18 @@
     proj: ['key', 'name', 'c1', 'c2', 'created_at', 'updated_at', 'updated_by'],
     marks: ['album', 'file', 'page', 'mark', 'x', 'y', 'decision', 'who', 'at']
   };
+  // другие названия столбцов → стандартные (ключи — в нормальной форме: строчные, «е» вместо «ё»)
+  const ALIAS = {
+    items: {'тип': 'Тип изделия', 'наименовние': 'Наименование изделия', 'наименование': 'Наименование изделия', 'изделие': 'Наименование изделия'},
+    blocks: {'уникальный номер блока': 'Уникальный номер', 'блок': 'Наименование блока'},
+    proj: {'название': 'Проект', 'название проекта': 'Проект'}
+  };
+  // без этих столбцов перенос спросит подтверждение
+  const ESSENTIAL = {
+    blocks: ['Шифр проекта 1', 'Секция', 'Этаж', 'Расположение', 'Уникальный номер'],
+    items: ['Шифр проекта 1', 'Секция', 'Тип изделия', 'Этаж', 'Наименование изделия'],
+    proj: ['Шифр проекта', 'Проект']
+  };
   const LATIN_COLS = {
     blocks: ['Шифр проекта 1', 'Шифр проекта 2', 'Секция', 'Расположение', 'Наименование блока', 'Уникальное наименование блока', 'Уникальный номер', 'ПНС', 'ВСП', 'НПК', 'Шифр проекта'],
     items: ['Шифр проекта 1', 'Шифр проекта 2', 'Секция', 'Наименование изделия', 'Шифр проекта'],
@@ -40,8 +52,12 @@
   const TRANSLIT = {'А':'A','Б':'B','В':'B','Г':'G','Д':'D','Е':'E','Ё':'E','Ж':'ZH','З':'Z','И':'I','Й':'Y','К':'K','Л':'L','М':'M','Н':'H','О':'O','П':'P','Р':'P','С':'C','Т':'T','У':'Y','Ф':'F','Х':'X','Ц':'TS','Ч':'CH','Ш':'SH','Щ':'SCH','Ъ':'','Ы':'Y','Ь':'','Э':'E','Ю':'YU','Я':'YA'};
   const LOOK_LOWER = {'а':'a','е':'e','о':'o','р':'p','с':'c','х':'x','у':'y','к':'k'};
   const SIMILAR = 'АВЕКМНОРСТХУ';
+  // приписка «(эксп)» — экспериментальный блок — остаётся по-русски
+  const EXP_MARK = /(\(\s*эксп\.?\s*\))/i;
   function latin(t) {
-    return String(t === null || t === undefined ? '' : t).replace(/[А-ЯЁа-яё]/g, ch => {
+    const s = String(t === null || t === undefined ? '' : t);
+    if (EXP_MARK.test(s)) return s.split(EXP_MARK).map((p, i) => i % 2 ? p : latin(p)).join('');
+    return s.replace(/[А-ЯЁа-яё]/g, ch => {
       const up = ch.toUpperCase(), lo = ch !== up;
       if (lo && LOOK_LOWER[ch]) return LOOK_LOWER[ch];
       const v = TRANSLIT[up] !== undefined ? TRANSLIT[up] : '';
@@ -193,11 +209,26 @@
     if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
     return rows.filter(r => r.some(v => String(v).trim() !== ''));
   }
-  function sheetKind(head) {
-    if (head.includes('Наименование блока')) return 'blocks';
-    if (head.includes('Наименование изделия')) return 'items';
-    if (head.includes('Решение') && head.includes('Марка')) return 'marks';
-    if (head.includes('Кто обновил')) return 'proj';
+  // заголовки сравниваются без учёта регистра, «ё/е», лишних пробелов и знаков
+  const norm = v => str(v).toLowerCase().replace(/ё/g, 'е').replace(/[\s\u00a0]+/g, ' ').replace(/[«»"]/g, '').trim();
+  function sheetKind(head, fileName) {
+    const h = head.map(norm), has = t => h.includes(norm(t));
+    if (has('Наименование блока') || has('Уникальное наименование блока')) return 'blocks';
+    if (has('Наименование изделия') || (has('Тип изделия') && !has('Наименование блока'))) return 'items';
+    if (has('Решение') && has('Марка')) return 'marks';
+    if (has('Кто обновил') || (has('Шифр проекта') && has('Проект') && !has('Секция') && (has('Создан') || has('Обновлен') || has('Шифр проекта 1')))) return 'proj';
+    const f = norm(fileName);
+    if (/доборн/.test(f) && h.some(x => /наименов/.test(x))) return 'items';
+    if (/ручные отметки/.test(f)) return 'marks';
+    if (/проекты/.test(f) && h.some(x => /шифр/.test(x))) return 'proj';
+    return null;
+  }
+  // строка заголовков — первая из первых 5 строк, по которой узнаётся лист
+  function findHead(rows, fileName) {
+    for (let i = 0; i < Math.min(5, rows.length); i++) {
+      const kind = sheetKind(rows[i], fileName);
+      if (kind) return {i, kind};
+    }
     return null;
   }
   async function importCsv(files) {
@@ -209,18 +240,60 @@
     for (const f of files) {
       const rows = parseCSV(await f.text());
       if (!rows.length) continue;
-      const head = rows[0].map(str), kind = sheetKind(head);
-      if (!kind) { await tell(`Файл «${f.name}» не похож на лист справочника — пропущен.`); continue; }
-      got[kind] = rows.slice(1).map(r => HEAD[kind].map(h => { const i = head.indexOf(h); return i < 0 ? '' : str(r[i]); }));
+      const found = findHead(rows, f.name);
+      if (!found) {
+        await tell(`Файл «${f.name}» не похож на лист справочника — пропущен.\n\nПервая строка файла: ${rows[0].slice(0, 12).map(str).join(' | ')}\n\nПришлите эту строку в чат — поправлю распознавание.`);
+        continue;
+      }
+      const {i: hi, kind} = found, head = rows[hi].map(norm);
+      // другие названия столбцов (лист, собранный вручную / шаблон Excel)
+      head.forEach((h, j) => {
+        if (ALIAS[kind] && ALIAS[kind][h]) head[j] = norm(ALIAS[kind][h]);
+        // пустой заголовок сразу после «Уникальное наименование блока» — это «Уникальный номер»
+        if (kind === 'blocks' && h === '' && head[j - 1] === norm('Уникальное наименование блока') && !head.includes(norm('Уникальный номер'))) head[j] = norm('Уникальный номер');
+      });
+      const missing = (ESSENTIAL[kind] || []).filter(h => !head.includes(norm(h)));
+      if (missing.length && !await ask(`В файле «${f.name}» нет столбцов: ${missing.join(', ')}.\nОни останутся пустыми. Продолжить?`)) return;
+      got[kind] = rows.slice(hi + 1).map(r => HEAD[kind].map(h => { const i = head.indexOf(norm(h)); return i < 0 ? '' : str(r[i]); }));
     }
     if (!Object.keys(got).length) { await tell('Не найдено ни одного листа справочника. Скачайте листы Google Таблицы как CSV: Файл → Скачать → CSV (для каждого листа).'); return; }
+    // чистка: пустые строки-заготовки, пустое наименование (берётся из уникального), шифр проекта, «Кровля»
+    const keyOf = (c1, c2) => [str(c1), str(c2)].filter(Boolean).join('.');
+    let dropped = 0, restored = 0;
+    if (got.blocks) got.blocks = got.blocks.filter(r => {
+      if (!r[12] || /^\.*$/.test(r[12])) r[12] = keyOf(r[1], r[2]);
+      if (!r[6] && r[7]) { r[6] = r[7].split('+')[0].trim(); restored++; }
+      if (/^кровл/i.test(r[4])) r[4] = 'кровля';
+      // блок без наименования (ещё не подтверждено) остаётся, если у него есть уникальный номер
+      const ok = r[12] && (r[6] || (r[8] && !/^\.*$/.test(r[8])));
+      if (!ok) dropped++;
+      return ok;
+    });
+    if (got.items) got.items = got.items.filter(r => {
+      if (!r[7] || /^\.*$/.test(r[7])) r[7] = keyOf(r[1], r[2]);
+      if (/^кровл/i.test(r[5])) r[5] = 'кровля';
+      const ok = r[7] && r[6];
+      if (!ok) dropped++;
+      return ok;
+    });
+    // листа «Проекты» нет или в нём не все проекты — карточки создаются по строкам справочника
+    const projMap = {};
+    (got.proj || []).forEach(r => { if (r[0]) projMap[r[0]] = r; });
+    [['blocks', 12], ['items', 7]].forEach(([k, K]) => (got[k] || []).forEach(r => {
+      if (r[K] && !projMap[r[K]]) projMap[r[K]] = [r[K], r[0], r[1], r[2], '', '', ''];
+    }));
+    if (Object.keys(projMap).length) {
+      const d = new Date(Date.now() + 5 * 3600e3).toISOString(), now = d.slice(0, 10) + ' ' + d.slice(11, 16); // время Казахстана
+      got.proj = Object.values(projMap).map(r => { r = r.slice(); while (r.length < 7) r.push(''); if (!r[4]) r[4] = now; if (!r[5]) r[5] = now; if (!r[6]) r[6] = 'перенос из Google Таблицы'; return r; });
+    }
     // как при открытии старого сайта: старые названия типов и русские буквы исправляются
     if (got.items) got.items.forEach(r => { if (TYPE_RENAME[r[4]]) r[4] = TYPE_RENAME[r[4]]; latinRow('items', r); });
     if (got.blocks) got.blocks.forEach(r => latinRow('blocks', r));
     if (got.proj) { const seen = {}; got.proj = got.proj.map(r => latinRow('proj', r)).filter(r => r[0] && !seen[r[0]] && (seen[r[0]] = 1)); }
     const names = {proj: 'Проекты', blocks: 'Справочник блоков', items: 'Справочник доборных изделий', marks: 'Ручные отметки'};
     let msg = 'Перенести в базу:\n' + Object.keys(got).map(k => `• ${names[k]} — ${got[k].length} строк`).join('\n');
-    if (!got.proj) msg += '\n\nЛиста «Проекты» нет — карточки проектов не появятся. Лучше выбрать все 4 файла сразу.';
+    if (restored) msg += `\n\nУ ${restored} блоков пустое «Наименование блока» — взято из «Уникального наименования».`;
+    if (dropped) msg += `\nПропущено пустых строк (нет шифра или наименования): ${dropped}.`;
     const cnt = async t => { const {count, error} = await sb.from(t).select('*', {count: 'exact', head: true}); if (error) throw fail(error); return count || 0; };
     const have = (await cnt('projects')) + (await cnt('blocks')) + (await cnt('items'));
     if (have) msg += `\n\nВ базе уже есть данные (${have} строк). Они будут УДАЛЕНЫ и заменены данными из файлов.`;
