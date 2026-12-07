@@ -226,7 +226,10 @@ async function extractItems(page) {
     items.push({str: it.str, font: it.fontName, ox, oy, dx, dy, w, fs, o,
       x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys)});
   }
-  return {items, W: vp.width, H: vp.height};
+  // одна и та же надпись, наложенная дважды в одном месте (копия в чертеже) — считаем один раз (v3.1.3)
+  const seen = new Set();
+  const uniq = items.filter(it => { const k = it.str.trim() + '|' + Math.round(it.ox * 2) + '|' + Math.round(it.oy * 2) + '|' + it.o; if (seen.has(k)) return false; seen.add(k); return true; });
+  return {items: uniq, W: vp.width, H: vp.height};
 }
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 function buildSegments(items) {
@@ -252,7 +255,10 @@ function buildSegments(items) {
           const nx = latinize(a.i.str).trimStart();
           const markStart = /^(P[kK]-?\d|PN[UCF]-?\d|PVT-?\d|PP-?\d|VBK-?\d|DN-?\d|TK-[A-Z]|\d{2,6}-\d{0,2}(OBC|B[UCTK]|PMK)\d|\d{0,2}(OBC|B[UCTK]|PMK)\d{2})/.test(nx);
           const numAfterMark = /^\d+$/.test(nx) && /[A-Za-zА-Яа-яЁё)]$/.test(cur.str);
-          cur.str += ((gap > 0.12 * fs || markStart || numAfterMark) && !/\s$/.test(cur.str) && !/^\s/.test(a.i.str) ? ' ' : '') + a.i.str;
+          // последняя буква марки отдельной надписью вплотную («1702-5ВС69.34-0.0-11» + «А», «ВК29.22-L.S-01» + «А») — без пробела (v3.1.3)
+          const tailLetter = /^[A-Za-zА-ЯЁ]$/.test(a.i.str.trim()) && /\d$/.test(cur.str.trimEnd()) && gap < 0.35 * fs;
+          if (tailLetter) cur.str = cur.str.trimEnd() + a.i.str.trim();
+          else cur.str += ((gap > 0.12 * fs || markStart || numAfterMark) && !/\s$/.test(cur.str) && !/^\s/.test(a.i.str) ? ' ' : '') + a.i.str;
           cur.items.push(a.i); cur.end = Math.max(cur.end, a.u + a.i.w);
         } else {
           cur = {str: a.i.str, items: [a.i], end: a.u + a.i.w, o, fs};
@@ -266,6 +272,8 @@ function buildSegments(items) {
     s.y0 = Math.min(...s.items.map(i => i.y0)); s.y1 = Math.max(...s.items.map(i => i.y1));
     s.fs = Math.max(...s.items.map(i => i.fs));
     s.str = s.str.replace(/\s+/g, ' ').trim();
+    // «ВК29.22-L.S-01 А», «1702-5ВС69.34-0.0-11 А»: последняя буква марки отделена пробелом — приклеиваем (v3.1.3)
+    s.str = s.str.replace(/(-[0-9A-Za-zА-Яа-яЁё.]*\d) ([A-ZА-ЯЁ])(?=$|[\s(])/g, '$1$2');
   }
   return segs;
 }
@@ -644,7 +652,7 @@ function floorLabel(P, k) {
 }
 function planType(t) {
   if (/кладочн/i.test(t) || /расположени\S*\s+(объ[её]мн\S*\s+)?(блок|модул)/i.test(t)) return 'kl';
-  if (/монтажн/i.test(t)) return 'mont';
+  if (/мо?н?тажн/i.test(t)) return 'mont'; // и с опечаткой «Мотажный план» (v3.1.3)
   return 'scheme';
 }
 const PTYPES = {kl: 'Кладочный план / схема блоков', mont: 'Монтажный план', scheme: 'Схема расположения', none: 'Не учитывать'};
@@ -681,12 +689,14 @@ function fieldTitles(segs, W, H) {
     .sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
 }
 function zoneOf(zs, cx, cy) {
-  let above = zs.map((z, i) => ({z, i})).filter(x => x.z.y0 <= cy);
+  // ближайший заголовок выше точки: по горизонтали — расстояние до текста заголовка (0, если точка под ним), по вертикали — с весом 0,5 (v3.1.3)
+  const above = zs.map((z, i) => ({z, i})).filter(x => x.z.y0 <= cy);
   if (!above.length) return zs.map((z, i) => ({i, d: Math.abs(z.y0 - cy)})).sort((a, b) => a.d - b.d)[0].i;
-  const maxY = Math.max(...above.map(x => x.z.y0));
-  above = above.filter(x => x.z.y0 > maxY - 10 * MM); // заголовки в одном ряду — выбираем ближайший по горизонтали
-  return above.sort((a, b) => Math.abs((a.z.x0 + a.z.x1) / 2 - cx) - Math.abs((b.z.x0 + b.z.x1) / 2 - cx))[0].i;
+  const score = z => Math.max(0, z.x0 - cx, cx - z.x1) + 0.5 * (cy - z.y0);
+  return above.sort((a, b) => score(a.z) - score(b.z))[0].i;
 }
+/* на поле листа отметки перечислены (+11.790, 14.800, …), а в штампе — диапазоном (+8.780...+23.830): берём перечисленные (v3.1.3) */
+function exactElevs(field, stamp) { const f = elevationsOf(field), s = elevationsOf(stamp); return f.list.length > 1 && !f.range && s.range; }
 const hasLevelInfo = t => floorsFromTitle(t).length > 0 || elevationsOf(t).list.length > 0 || /кровл|кровельн/i.test(t);
 function setTitleInfo(P, t) {
   P.title = t;
@@ -771,7 +781,7 @@ async function processPage(page, P, stop) {
   if (ft.length >= 2) {
     P.zones = ft.map(t => ({str: t.str, x0: t.x0, x1: t.x1, y0: t.y0}));
     for (const o of P.occ) o.z = zoneOf(P.zones, (o.bbox[0] + o.bbox[2]) / 2, (o.bbox[1] + o.bbox[3]) / 2);
-  } else if (ft.length === 1 && (!P.title || (hasLevelInfo(ft[0].str) && !hasLevelInfo(P.title)))) {
+  } else if (ft.length === 1 && (!P.title || (hasLevelInfo(ft[0].str) && !hasLevelInfo(P.title)) || exactElevs(ft[0].str, P.title))) {
     setTitleInfo(P, ft[0].str);
   }
   P.specRows = rows.length;
