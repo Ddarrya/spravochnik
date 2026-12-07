@@ -1303,8 +1303,8 @@ function renderOrder() {
   const st = S.settings;
   const fld = (k, label, ph, w) => `<label class="small" style="display:flex;flex-direction:column;gap:2px">${label}<input data-fld="${k}" value="${esc(st[k])}" placeholder="${esc(ph)}" style="width:${w}px;border:1px solid var(--line);border-radius:6px;padding:5px 8px"></label>`;
   let h = `<div class="card"><div class="row" style="align-items:flex-end;gap:14px">
-      ${fld('project', 'Проект', 'напр. ЖК Северный', 220)}${fld('cipher1', 'Шифр проекта 1', 'напр. 10', 120)}${fld('cipher2', 'Шифр проекта 2', 'напр. 03', 120)}${fld('section', 'Секция', 'напр. 01', 100)}${fld('roofFloor', 'Этаж кровли', 'кровля', 100)}
-      <span class="small muted" style="flex:1;min-width:260px">Проект, шифры и секция определяют, куда сохранится альбом в справочнике (карточка = Шифр 1.Шифр 2, внутри — секции). Шифры и секция идут и в уникальный номер блока: Шифр 1.Шифр 2.Секция.Этаж.Расположение. Этаж и расположение берутся из кладочных планов. Значения запоминаются в этом браузере.</span>
+      ${fld('project', 'Проект', 'напр. ЖК Северный', 220)}${fld('cipher1', 'Шифр проекта 1', 'напр. 10', 120)}${fld('cipher2', 'Шифр проекта 2', 'напр. 03', 120)}${fld('section', 'Секция', 'напр. 01', 100)}${fld('roofFloor', 'Этаж кровли (блоки)', 'напр. 10', 120)}
+      <span class="small muted" style="flex:1;min-width:260px">Проект, шифры и секция определяют, куда сохранится альбом в справочнике (карточка = Шифр 1.Шифр 2, внутри — секции). Шифры и секция идут и в уникальный номер блока: Шифр 1.Шифр 2.Секция.Этаж.Расположение. Этаж и расположение берутся из кладочных планов. «Этаж кровли (блоки)» — номер этажа для блоков на кровле; у доборных изделий кровли (парапеты, вентблоки, плиты) этаж всегда «кровля». Значения запоминаются в этом браузере.</span>
     </div></div>
     <div class="card small">Блоки нумеруются от левого верхнего угла: верхний ряд слева направо, следующий ряд справа налево (по часовой стрелке)${S.settings.order === 'rows' ? ' — сейчас в настройках выбран обход «каждый ряд слева направо»' : ''}.
     Комплектация (ПНС — PNU/PNC, ВСП — PVT-01A…21B) привязана к ближайшему блоку на плане; щелчок по ПНС/ВСП — перенести к другому блоку. Кнопка «⇉ Применить ко всем этажам» у листа переносит его порядок блоков и привязку ПНС/ВСП на остальные этажи (блоки сопоставляются по месту на листе). Если нумерация листа должна начинаться не с 1 (например, блоки кровли — 13, 14), впишите начальный номер в поле «нумерация с» у заголовка листа. Чтобы поменять номер блока, впишите новый номер в колонку «№» и нажмите Enter (или используйте стрелки ▲ ▼) — остальные блоки перенумеруются. Проверить привязку можно на листе: номера блоков — оранжевые, комплектация — синие «→ №».</div>`;
@@ -2696,6 +2696,7 @@ function updateToolCtx() {
 }
 function onFieldChange(t) {
   const st = S.settings;
+  if (t.dataset.fld === 'roofFloor' && /кров|krov|kpov/i.test(st.roofFloor)) { st.roofFloor = ''; t.value = ''; saveFields(); } // «кровля» здесь не нужна — доборные кровли и так пишутся «кровля»
   if (['cipher1', 'cipher2', 'section', 'roofFloor'].includes(t.dataset.fld) && hasCyr(st[t.dataset.fld])) { // шифры и секция — только латиница
     st[t.dataset.fld] = toLatin(st[t.dataset.fld]); t.value = st[t.dataset.fld]; saveFields();
   }
@@ -2725,7 +2726,7 @@ function collectDirectory() {
   }
   for (const [gid, tname] of ITEM_TYPES) {
     for (const x of D.pieces[gid] || []) {
-      items.push([proj, c1, c2, sec, tname, fmtFloor(x.floor), dispMark(x.o)]);
+      items.push([proj, c1, c2, sec, tname, x.floor === 'кровля' ? 'кровля' : fmtFloor(x.floor), dispMark(x.o)]); // доборные на кровле — этаж «кровля» (v3.1.2)
       itemSrc.push(pageLabel(x.P.idx));
     }
   }
@@ -2874,10 +2875,10 @@ async function saveToDirectory() {
   let dir;
   try { dir = collectDirectory(); } catch (e) { console.error(e); await tellUser('Не удалось собрать строки справочника: ' + errText(e)); return; }
   if (!dir.blocks.length && !dir.items.length) { await tellUser('В альбоме не найдено ни объёмных блоков, ни доборных изделий — сохранять нечего.'); return; }
-  const roofN = dir.blocks.filter(r => r[4] === 'кровля').length + dir.items.filter(r => r[5] === 'кровля').length;
+  const roofN = dir.blocks.filter(r => r[4] === 'кровля').length; // номер нужен только блокам: доборные на кровле пишутся «кровля»
   if (roofN && !st.roofFloor) { // этаж кровли входит в уникальный номер — нужен номером, на латинице
     const def = defaultRoofFloor();
-    await tellUser(`На кровле ${roofN} строк (парапеты, вентблоки, плиты кровли${dir.blocks.some(r => r[4] === 'кровля') ? ', блоки' : ''}).\nЗаполните «Этаж кровли» на вкладке «Порядок блоков»${def ? ` — например, ${def}` : ''}: этот номер пойдёт в столбец «Этаж» и в уникальный номер.`);
+    await tellUser(`На кровле ${roofN} блоков.\nЗаполните «Этаж кровли (блоки)» на вкладке «Порядок блоков»${def ? ` — например, ${def}` : ''}: этот номер пойдёт в столбец «Этаж» и в уникальный номер блока. У доборных изделий кровли этаж остаётся «кровля».`);
     showTab('order'); return;
   }
   const pr = directoryProblems(dir);
