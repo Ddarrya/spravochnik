@@ -2466,7 +2466,7 @@ $('#hNew').onclick = () => startUpload(null);
 
 /* ======================= Страница проекта: карточки секций → справочник секции ======================= */
 async function openProject(key, section) {
-  APP.cur = key; APP.data = null; APP.q = ''; APP.type = ''; APP.section = section || null; APP.tab = 'blocks';
+  APP.cur = key; APP.data = null; APP.q = ''; APP.type = ''; APP.section = section || null; APP.tab = 'blocks'; APP.edit = false; APP.pend = {blocks: {}, items: {}};
   $('#pQ').value = '';
   setView('proj');
   const p = APP.projects.find(x => x.key === key);
@@ -2481,7 +2481,7 @@ async function openProject(key, section) {
 }
 function colIdx(tbl, name) { return tbl.head.indexOf(name); }
 const secRows = (tbl, sec) => { const i = colIdx(tbl, 'Секция'); return tbl.rows.filter(r => r[i] === sec); };
-function openSection(sec) { APP.section = sec; APP.tab = 'blocks'; APP.q = ''; APP.type = ''; APP.part = ''; $('#pQ').value = ''; window.scrollTo(0, 0); renderProject(); }
+function openSection(sec) { APP.edit = false; APP.pend = {blocks: {}, items: {}}; APP.section = sec; APP.tab = 'blocks'; APP.q = ''; APP.type = ''; APP.part = ''; $('#pQ').value = ''; window.scrollTo(0, 0); renderProject(); }
 function renderProject() {
   const D = APP.data;
   if (!D) return;
@@ -2514,7 +2514,8 @@ function renderProject() {
   $('#pPart').hidden = !hasUnder;
   if (hasUnder) $('#pPart').innerHTML = [['', `Все ${tb.rows.length}`], ['under', `Ниже 00 · ${nUnder}`], ['above', `ОБ · ${tb.rows.length - nUnder}`]]
     .map(([v, t]) => `<button class="btn small${(APP.part || '') === v ? ' primary' : ''}" data-part="${v}">${t}</button>`).join(' ');
-  const showNpk = APP.tab === 'blocks' && tb.rows.some(r => r[iNpk]);
+  const showNpk = APP.tab === 'blocks' && (APP.edit || tb.rows.some(r => r[iNpk]));
+  updateEditBar();
   const cols = APP.tab === 'blocks'
     ? ['Этаж', 'Расположение', 'Наименование блока', 'Уникальный номер', 'Уникальное наименование блока', 'ПНС', 'ВСП'].concat(showNpk ? ['НПК'] : [])
     : ['Тип изделия', 'Этаж', 'Наименование изделия'];
@@ -2532,12 +2533,83 @@ function renderProject() {
     if (APP.tab === 'items' && r[iType] !== prevType) { prevType = r[iType]; h += `<tr class="section"><td colspan="${cols.length + 1}">${esc(prevType)}</td></tr>`; }
     const part = r[iFl] === '00' ? 'Ниже 00' : 'ОБ';
     if (hasUnder && !APP.part && part !== prevPart) { prevPart = part; h += `<tr class="section"><td colspan="${cols.length + 1}">${part}</td></tr>`; }
-    h += `<tr><td class="num">${n + 1}</td>${ix.map((i, k) => `<td class="${wrap.has(cols[k]) ? 'wrap' : ''}${/Наименование|номер/.test(cols[k]) ? ' mono' : ''}">${esc(r[i])}</td>`).join('')}</tr>`;
+    h += `<tr${r._ed && r._ed.length ? ' class="edited"' : ''}><td class="num">${n + 1}</td>${ix.map((i, k) => cellHtml(r, i, cols[k], wrap)).join('')}</tr>`;
   });
   h += '</tbody></table>';
   if (rows.length > LIMIT) h += `<p class="small muted">Показаны первые ${LIMIT} строк. Уточните поиск или скачайте Excel.</p>`;
   $('#pBody').innerHTML = h;
 }
+/* ---------- ручные правки (v3.1): наименование блока, ПНС / ВСП / НПК, наименование доборного ---------- */
+const EDIT_FIELDS = {blocks: {'Наименование блока': 'name', 'ПНС': 'pns', 'ВСП': 'vsp', 'НПК': 'npk'}, items: {'Наименование изделия': 'name'}};
+APP.edit = false; APP.pend = {blocks: {}, items: {}};
+const canEdit = () => { const u = window.SPR_USER; return !!(u && (u.role === 'admin' || u.role === 'editor')); };
+const pendCount = () => Object.keys(APP.pend.blocks).length + Object.keys(APP.pend.items).length;
+function cellHtml(r, i, col, wrap) {
+  const f = EDIT_FIELDS[APP.tab][col], cls = (wrap.has(col) ? 'wrap' : '') + (/Наименование|номер/.test(col) ? ' mono' : '');
+  const manual = f && r._ed && r._ed.includes(f);
+  if (APP.edit && f && r._id) {
+    const p = APP.pend[APP.tab][r._id], v = p && f in p ? p[f] : r[i];
+    return `<td class="${cls}"><input class="ced${p && f in p ? ' changed' : ''}" data-id="${r._id}" data-f="${f}" data-orig="${esc(r[i])}" value="${esc(v)}" spellcheck="false"></td>`;
+  }
+  return `<td class="${cls}">${esc(r[i])}${manual ? '<span class="edm" title="Исправлено вручную">✎</span>' : ''}</td>`;
+}
+function updateEditBar() {
+  let bar = $('#pEditBar');
+  if (!bar) {
+    bar = document.createElement('span'); bar.id = 'pEditBar';
+    $('#pTools').appendChild(bar);
+    bar.addEventListener('click', e => { const b = e.target.closest('button'); if (b) editAction(b.dataset.ea); });
+  }
+  const show = !!(APP.section && canEdit());
+  bar.hidden = !show;
+  if (!show) return;
+  const n = pendCount();
+  bar.innerHTML = APP.edit
+    ? `<button class="btn small primary" data-ea="save"${n ? '' : ' disabled'}>Сохранить${n ? ' (' + n + ')' : ''}</button> <button class="btn small" data-ea="cancel">Отмена</button>`
+    : `<button class="btn small" data-ea="start" title="Исправить наименования, ПНС / ВСП / НПК, наименования доборных">✎ Править</button>`;
+}
+async function confirmLeaveEdit() {
+  if (!APP.edit) return true;
+  if (pendCount() && !await askUser(`Есть несохранённые правки (${pendCount()}). Выйти без сохранения?`)) return false;
+  APP.edit = false; APP.pend = {blocks: {}, items: {}};
+  return true;
+}
+async function editAction(a) {
+  if (a === 'start') { APP.edit = true; APP.pend = {blocks: {}, items: {}}; renderProject(); return; }
+  if (a === 'cancel') { if (await confirmLeaveEdit()) renderProject(); return; }
+  if (a !== 'save' || !pendCount()) return;
+  const B = Object.entries(APP.pend.blocks).map(([id, o]) => ({id: +id, ...o}));
+  const I = Object.entries(APP.pend.items).map(([id, o]) => ({id: +id, ...o}));
+  if (I.some(o => !String(o.name || '').trim())) { await tellUser('Наименование доборного изделия не может быть пустым.'); return; }
+  busy(true, 'Сохраняю правки…', .5);
+  try {
+    const r = await gas('editRows', {blocks: B, items: I});
+    busy(false);
+    APP.edit = false; APP.pend = {blocks: {}, items: {}};
+    await tellUser(`Сохранено: блоков — ${r.blocks}, доборных — ${r.items}. Правки записаны в журнал и сохранятся при повторной загрузке альбома.`);
+    APP.loaded = false;
+    openProject(APP.cur, APP.section);
+  } catch (e) { busy(false); tellUser('Не удалось сохранить правки: ' + errText(e)); }
+}
+$('#pBody').addEventListener('input', e => {
+  const t = e.target.closest('.ced'); if (!t) return;
+  const P = APP.pend[APP.tab], id = t.dataset.id, f = t.dataset.f;
+  const o = P[id] || (P[id] = {});
+  if (t.value.trim() === t.dataset.orig) delete o[f]; else o[f] = t.value;
+  if (!Object.keys(o).length) delete P[id];
+  t.classList.toggle('changed', f in o);
+  updateEditBar();
+});
+(function () {
+  const st = document.createElement('style');
+  st.textContent = `#pBody input.ced{width:100%;min-width:90px;box-sizing:border-box;font:inherit;font-size:13px;border:1px solid #cbd5e1 !important;border-radius:5px !important;padding:3px 6px !important;background:#fff !important;color:#111827 !important;box-shadow:none !important}
+#pBody input.ced[data-f=name]{min-width:220px}
+#pBody input.ced:focus{outline:none;border-color:#6366f1 !important;box-shadow:0 0 0 2px #e0e7ff !important}
+#pBody input.ced.changed{border-color:#f59e0b !important;background:#fff4d6 !important}
+.edm{color:#6366f1;margin-left:5px;font-size:11px;cursor:help}#pEditBar{margin-left:auto;display:inline-flex;gap:6px}`;
+  document.head.appendChild(st);
+})();
+
 function renderSectionCards() {
   const D = APP.data;
   if (!D.sections.length) { $('#pBody').innerHTML = '<div class="pc-empty"><h2>В проекте нет секций</h2><p>Нажмите «+ Загрузить альбом в проект».</p></div>'; return; }
@@ -2551,12 +2623,12 @@ function renderSectionCards() {
     </button>`).join('') + `</div>
     <p class="small muted" style="margin-top:12px">Каждая секция — результат одного загруженного альбома КЖ2. Повторная загрузка той же секции полностью заменяет её строки.</p>`;
 }
-$('#pTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; APP.tab = b.dataset.pt; renderProject(); });
+$('#pTabs').addEventListener('click', async e => { const b = e.target.closest('button'); if (!b || b.dataset.pt === APP.tab) return; if (!await confirmLeaveEdit()) return; APP.tab = b.dataset.pt; renderProject(); });
 $('#pType').onchange = e => { APP.type = e.target.value; renderProject(); };
 $('#pPart').addEventListener('click', e => { const b = e.target.closest('[data-part]'); if (b) { APP.part = b.dataset.part; renderProject(); } });
 $('#pQ').addEventListener('input', e => { APP.q = e.target.value.trim(); clearTimeout(APP.qt); APP.qt = setTimeout(renderProject, 150); });
-$('#pBack').onclick = () => { if (APP.section) { APP.section = null; window.scrollTo(0, 0); renderProject(); } else loadHome(); };
-$('#pUpload').onclick = () => { if (APP.data) startUpload(APP.data.project, APP.section || undefined); };
+$('#pBack').onclick = async () => { if (!await confirmLeaveEdit()) return; if (APP.section) { APP.section = null; window.scrollTo(0, 0); renderProject(); } else loadHome(); };
+$('#pUpload').onclick = async () => { if (!await confirmLeaveEdit()) return; if (APP.data) startUpload(APP.data.project, APP.section || undefined); };
 $('#pBody').addEventListener('click', e => { const c = e.target.closest('[data-sec]'); if (c) openSection(c.dataset.sec); });
 $('#pDelSec').onclick = async () => {
   const sec = APP.section, p = APP.data && APP.data.project;
@@ -2840,6 +2912,10 @@ async function saveToDirectory() {
   const fdiffs = floorDiffLines();
   if (fdiffs.length) msg += `\n\nПо этажам (спецификация по отметкам ↔ план этажа):\n${listLines(fdiffs, 10)}`;
   if (info.blocks || info.items) msg += `\n\nВ секции ${st.section} эта часть уже есть (альбом «${info.album}», ${fmtAt(info.at)}: ${info.blocks} блоков, ${info.items} изделий). Её строки будут заменены${part === 'all' ? '' : ', другая часть секции не изменится'}.`;
+  if ((info.editedBlocks && info.editedBlocks.length) || info.editedItems) {
+    const eb = info.editedBlocks || [];
+    msg += `\n\nРучные правки в этой части: блоков — ${eb.length}, доборных — ${info.editedItems || 0}. Они сохранятся: у блока — если в новом разборе есть тот же уникальный номер, у доборного — то же исходное наименование на том же этаже.` + (eb.length ? '\n' + listLines(eb.map(b => `${b.floor} эт., поз. ${b.pos}: ${b.name || '(без наименования)'}`), 10) : '');
+  }
   if (!await askUser(msg)) return;
   let who = '';
   try { who = localStorage.getItem('kzh2.who') || ''; } catch (e) { /* нет хранилища */ }
@@ -2856,7 +2932,8 @@ async function saveToDirectory() {
   busy(false);
   APP.loaded = false;
   try { APP.projects = await gas('getProjects'); APP.loaded = true; } catch (e) { /* обновится на главной */ }
-  if (await askUser(`Сохранено: секция ${res.section} проекта «${res.name}» (${partName}) — ${res.blocks} блоков, ${res.items} доборных изделий.\n\nОткрыть справочник этой секции?`)) openProject(res.key, res.section);
+  const keptMsg = (res.keptBlocks || res.lostBlocks || res.keptItems || res.lostItems) ? `\n\nРучные правки: сохранено у ${res.keptBlocks || 0} блоков и ${res.keptItems || 0} доборных` + ((res.lostBlocks || res.lostItems) ? `; не найдено в новом разборе (правки не перенесены): блоков — ${res.lostBlocks || 0}, доборных — ${res.lostItems || 0}. Они остаются в журнале правок.` : '.') : '';
+  if (await askUser(`Сохранено: секция ${res.section} проекта «${res.name}» (${partName}) — ${res.blocks} блоков, ${res.items} доборных изделий.${keptMsg}\n\nОткрыть справочник этой секции?`)) openProject(res.key, res.section);
 }
 $('#saveBtn').onclick = saveToDirectory;
 
