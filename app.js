@@ -2451,46 +2451,23 @@ async function loadHome() {
   }
   renderHome();
 }
-function renderHome() { // v3.2 (вариант G): список проектов строками, строку можно раскрыть — секции
+function renderHome() {
   const q = $('#hSearch').value.trim().toLowerCase();
   let list = APP.projects.filter(p => !q || (p.name + ' ' + p.key).toLowerCase().includes(q));
-  if (!list.length) list = APP.projects; // в строке — марка или номер, а не проект: список не прячем
-  $('#hCount').textContent = APP.projects.length ? (list.length !== APP.projects.length ? `${list.length} из ${APP.projects.length}` : String(APP.projects.length)) : '';
+  if (!list.length) list = APP.projects; // в строке — марка или номер, а не проект: карточки не прячем
+  $('#hCount').textContent = APP.projects.length ? `Проектов: ${list.length}${list.length !== APP.projects.length ? ' из ' + APP.projects.length : ''}` : '';
   if (!APP.projects.length) {
-    $('#hCards').innerHTML = `<div class="pc-empty"><h2>Пока нет ни одного проекта</h2>
-      <p>Нажмите «+ Загрузить альбом КЖ2», разберите PDF и сохраните результат в справочник — проект появится здесь.</p></div>`;
+    $('#hCards').innerHTML = `<div class="pc-empty" style="grid-column:1/-1"><h2>Пока нет ни одного проекта</h2>
+      <p>Нажмите «+ Загрузить альбом КЖ2», разберите PDF и сохраните результат в справочник —<br>карточка проекта появится здесь автоматически.</p></div>`;
     return;
   }
-  APP.open ||= {};
-  const n = v => Number(v || 0).toLocaleString('ru-RU');
-  $('#hCards').innerHTML = list.map(p => {
-    const open = !!APP.open[p.key];
-    return `<div class="g-prow${open ? ' open' : ''}">
-      <button class="g-pline" data-toggle="${esc(p.key)}" aria-expanded="${open}">
-        <span class="g-arr" aria-hidden="true">${open ? '▾' : '▸'}</span>
-        <span class="g-key">${esc(p.key)}</span>
-        <span class="g-name">${esc(p.name)}</span>
-        <span class="g-num">${p.sections.length}</span>
-        <span class="g-num">${n((p.blocks || 0) + (p.under || 0))}</span>
-        <span class="g-num${p.items ? '' : ' g-warn'}">${p.items ? n(p.items) : 'не загружены'}</span>
-      </button>
-      ${open ? `<div class="g-secs">${secLines(p)}<div class="g-secs-foot"><button class="btn small" data-proj="${esc(p.key)}">Открыть проект</button><span class="small muted">обновлён ${esc(fmtAt(p.updated))}${p.by ? ' · ' + esc(p.by) : ''}</span></div></div>` : ''}
-    </div>`;
-  }).join('') || '<div class="empty">Проект не найден. Поиск по маркам и номерам — кнопкой «Найти».</div>';
-}
-function secLines(p) { // секции проекта: числа берутся из справочника проекта, когда он загружен
-  const d = APP.secCache && APP.secCache[p.key];
-  if (!d) return p.sections.map(s => `<button class="g-sline" data-open="${esc(p.key)}" data-sec="${esc(s)}"><span>Секция ${esc(s)}</span><span class="g-num muted">…</span><span class="g-num muted"></span><span></span></button>`).join('');
-  return d.map(s => `<button class="g-sline" data-open="${esc(p.key)}" data-sec="${esc(s.section)}"><span>Секция ${esc(s.section)}</span><span class="g-num">${s.blocks + s.under}</span><span class="g-num${s.items ? '' : ' g-warn'}">${s.items || 'нет доборных'}</span><span class="small muted">${esc(fmtAt(s.at > s.atUnder ? s.at : s.atUnder))}${(s.at > s.atUnder ? s.by : s.byUnder) ? ' · ' + esc(s.at > s.atUnder ? s.by : s.byUnder) : ''}</span></button>`).join('');
-}
-async function toggleProject(key) {
-  APP.open ||= {}; APP.secCache ||= {};
-  APP.open[key] = !APP.open[key];
-  renderHome();
-  if (APP.open[key] && !APP.secCache[key]) {
-    try { const d = await gas('getProject', key); APP.secCache[key] = d.sections; APP.dataCache = {key, d}; renderHome(); }
-    catch (e) { /* числа секций не показались — секции всё равно открываются */ }
-  }
+  $('#hCards').innerHTML = list.map(p => `<button class="pcard" data-key="${esc(p.key)}">
+      <span class="pc-key">${esc(p.key)}</span>
+      <span class="pc-name">${esc(p.name)}</span>
+      <span class="pc-secs">Секции: ${p.sections.length ? p.sections.map(s => `<span class="sec-chip">${esc(s)}</span>`).join('') : '—'}</span>
+      <span class="pc-nums"><span><b>${p.blocks}</b><span>ОБ</span></span><span><b>${p.under || '—'}</b><span>Ниже 00</span></span><span><b>${p.items}</b><span>Доборные</span></span></span>
+      <span class="pc-foot">Обновлён ${esc(fmtAt(p.updated))}${p.by ? ' · ' + esc(p.by) : ''}</span>
+    </button>`).join('');
 }
 /* ---------- поиск по всей базе (v3.2) ---------- */
 async function globalSearch() {
@@ -2532,12 +2509,8 @@ function renderResults() {
 function fmtAt(s) { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}:\d{2})/); return m ? `${m[3]}.${m[2]}.${m[1]} ${m[4]}` : String(s || ''); }
 $('#hSearch').addEventListener('input', () => { renderHome(); clearTimeout(APP.st); const v = $('#hSearch').value.trim(); if (!v) { APP.sres = null; APP.sq = ''; renderResults(); } else if (v.length >= 3) APP.st = setTimeout(globalSearch, 600); });
 $('#hForm').addEventListener('submit', e => { e.preventDefault(); clearTimeout(APP.st); globalSearch(); });
-$('#hReload').onclick = () => { APP.secCache = {}; loadHome(); };
-$('#hCards').addEventListener('click', e => {
-  const t = e.target.closest('[data-toggle]'); if (t) { toggleProject(t.dataset.toggle); return; }
-  const s = e.target.closest('[data-open]'); if (s) { openProject(s.dataset.open, s.dataset.sec); return; }
-  const p = e.target.closest('[data-proj]'); if (p) openProject(p.dataset.proj);
-});
+$('#hReload').onclick = loadHome;
+$('#hCards').addEventListener('click', e => { const c = e.target.closest('.pcard'); if (c) openProject(c.dataset.key); });
 $('#hResults').addEventListener('click', e => {
   const t = e.target.closest('[data-stab]'); if (t) { APP.stab = t.dataset.stab; renderResults(); return; }
   if (e.target.closest('[data-sclear]')) { $('#hSearch').value = ''; APP.sres = null; APP.sq = ''; renderResults(); renderHome(); $('#hSearch').focus(); return; }
@@ -2549,7 +2522,7 @@ $('#hNew').onclick = () => startUpload(null);
 /* ======================= Страница проекта: карточки секций → справочник секции ======================= */
 async function openProject(key, section, opt) {
   opt = opt || {};
-  APP.cur = key; APP.data = null; APP.q = opt.q || ''; APP.type = ''; APP.section = section || null; APP.tab = opt.tab || 'blocks'; APP.floor = opt.floor || ''; APP.edit = false; APP.pend = {blocks: {}, items: {}};
+  APP.cur = key; APP.data = null; APP.q = opt.q || ''; APP.type = ''; APP.section = section || null; APP.tab = opt.tab || 'blocks'; APP.part = opt.floor ? (opt.floor === '00' ? 'under' : 'above') : ''; APP.edit = false; APP.pend = {blocks: {}, items: {}};
   $('#pQ').value = APP.q;
   setView('proj');
   const p = APP.projects.find(x => x.key === key);
@@ -2564,7 +2537,7 @@ async function openProject(key, section, opt) {
 }
 function colIdx(tbl, name) { return tbl.head.indexOf(name); }
 const secRows = (tbl, sec) => { const i = colIdx(tbl, 'Секция'); return tbl.rows.filter(r => r[i] === sec); };
-function openSection(sec) { APP.edit = false; APP.pend = {blocks: {}, items: {}}; APP.section = sec; APP.tab = 'blocks'; APP.q = ''; APP.type = ''; APP.floor = ''; $('#pQ').value = ''; window.scrollTo(0, 0); renderProject(); }
+function openSection(sec) { APP.edit = false; APP.pend = {blocks: {}, items: {}}; APP.section = sec; APP.tab = 'blocks'; APP.q = ''; APP.type = ''; APP.part = ''; $('#pQ').value = ''; window.scrollTo(0, 0); renderProject(); }
 function renderProject() {
   const D = APP.data;
   if (!D) return;
@@ -2592,13 +2565,11 @@ function renderProject() {
   $('#pType').hidden = APP.tab !== 'items';
   const tbl = APP.tab === 'blocks' ? tb : ti;
   const iFl = colIdx(tbl, 'Этаж'), iNpk = colIdx(tbl, 'НПК');
-  // этажи (v3.2): кнопки «Все, 00, 01 … кровля» вместо «Ниже 00 / ОБ»
-  const flKey = f => /^\d+$/.test(f) ? +f : 999;
-  const floorsHere = [...new Set(tbl.rows.map(r => r[iFl]))].sort((a, b) => flKey(a) - flKey(b) || String(a).localeCompare(b));
-  if (APP.floor && !floorsHere.includes(APP.floor)) APP.floor = '';
-  $('#pPart').hidden = floorsHere.length < 2;
-  $('#pPart').innerHTML = '<span class="small muted" style="margin-right:4px">Этаж</span>' + [''].concat(floorsHere)
-    .map(f => `<button class="g-fl${(APP.floor || '') === f ? ' on' : ''}" data-part="${esc(f)}">${f === '' ? 'Все' : esc(f)}</button>`).join('');
+  const nUnder = tb.rows.filter(r => r[colIdx(tb, 'Этаж')] === '00').length;
+  const hasUnder = APP.tab === 'blocks' && nUnder > 0;
+  $('#pPart').hidden = !hasUnder;
+  if (hasUnder) $('#pPart').innerHTML = [['', `Все ${tb.rows.length}`], ['under', `Ниже 00 · ${nUnder}`], ['above', `ОБ · ${tb.rows.length - nUnder}`]]
+    .map(([v, t]) => `<button class="btn small${(APP.part || '') === v ? ' primary' : ''}" data-part="${v}">${t}</button>`).join(' ');
   const showNpk = APP.tab === 'blocks' && (APP.edit || tb.rows.some(r => r[iNpk]));
   updateEditBar();
   const cols = APP.tab === 'blocks'
@@ -2607,7 +2578,7 @@ function renderProject() {
   const ix = cols.map(c => colIdx(tbl, c));
   const iType = colIdx(tbl, 'Тип изделия');
   const q = APP.q.toLowerCase();
-  const partOk = r => !APP.floor || r[iFl] === APP.floor;
+  const partOk = r => !hasUnder || !APP.part || (APP.part === 'under') === (r[iFl] === '00');
   const rows = tbl.rows.filter(r => partOk(r) && (APP.tab !== 'items' || !APP.type || r[iType] === APP.type) && (!q || ix.some(i => String(r[i]).toLowerCase().includes(q))));
   $('#pCount').textContent = `Строк: ${rows.length}${rows.length !== tbl.rows.length ? ' из ' + tbl.rows.length : ''}`;
   if (!tbl.rows.length) { $('#pBody').innerHTML = `<div class="empty">В этом справочнике секции нет строк.</div>`; return; }
@@ -2616,7 +2587,8 @@ function renderProject() {
   let prevPart = null, prevType = null, h = `<table class="grid"><thead><tr><th class="num">№</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>`;
   rows.slice(0, LIMIT).forEach((r, n) => {
     if (APP.tab === 'items' && r[iType] !== prevType) { prevType = r[iType]; h += `<tr class="section"><td colspan="${cols.length + 1}">${esc(prevType)}</td></tr>`; }
-    if (APP.tab === 'blocks' && r[iFl] !== prevPart) { prevPart = r[iFl]; const nf = rows.filter(x => x[iFl] === prevPart).length; h += `<tr class="section"><td colspan="${cols.length + 1}">${prevPart === '00' ? 'Ниже 00' : /^\d+$/.test(prevPart) ? 'Этаж ' + esc(prevPart) : esc(prevPart)} <span class="muted">· ${nf}</span></td></tr>`; }
+    const part = r[iFl] === '00' ? 'Ниже 00' : 'ОБ';
+    if (hasUnder && !APP.part && part !== prevPart) { prevPart = part; h += `<tr class="section"><td colspan="${cols.length + 1}">${part}</td></tr>`; }
     h += `<tr${r._ed && r._ed.length ? ' class="edited"' : ''}><td class="num">${n + 1}</td>${ix.map((i, k) => cellHtml(r, i, cols[k], wrap)).join('')}</tr>`;
   });
   h += '</tbody></table>';
@@ -2688,27 +2660,28 @@ $('#pBody').addEventListener('input', e => {
   const st = document.createElement('style');
   st.textContent = `#pBody input.ced{width:100%;min-width:90px;box-sizing:border-box;font:inherit;font-size:13px;border:1px solid #cbd5e1 !important;border-radius:5px !important;padding:3px 6px !important;background:#fff !important;color:#111827 !important;box-shadow:none !important}
 #pBody input.ced[data-f=name]{min-width:220px}
-#pBody input.ced:focus{outline:none;border-color:#6366f1 !important;box-shadow:0 0 0 2px #e0e7ff !important}
+#pBody input.ced:focus{outline:none;border-color:#3b82f6 !important;box-shadow:0 0 0 2px #dbeafe !important}
 #pBody input.ced.changed{border-color:#f59e0b !important;background:#fff4d6 !important}
-.edm{color:#6366f1;margin-left:5px;font-size:11px;cursor:help}#pEditBar{margin-left:auto;display:inline-flex;gap:6px}`;
+.edm{color:#3b82f6;margin-left:5px;font-size:11px;cursor:help}#pEditBar{margin-left:auto;display:inline-flex;gap:6px}`;
   document.head.appendChild(st);
 })();
 
-function renderSectionCards() { // v3.2: секции проекта строками
+function renderSectionCards() {
   const D = APP.data;
   if (!D.sections.length) { $('#pBody').innerHTML = '<div class="pc-empty"><h2>В проекте нет секций</h2><p>Нажмите «+ Загрузить альбом в проект».</p></div>'; return; }
-  $('#pBody').innerHTML = `<div class="g-list"><div class="g-shead"><span>Секция</span><span class="g-num">Блоков</span><span class="g-num">Ниже 00</span><span class="g-num">Доборных</span><span>Альбом</span><span>Загружено</span></div>` +
-    D.sections.map(s => `<button class="g-srow" data-sec="${esc(s.section)}">
-      <span class="g-name">Секция ${esc(s.section)}</span><span class="g-num">${s.blocks}</span><span class="g-num">${s.under || '—'}</span>
-      <span class="g-num${s.items ? '' : ' g-warn'}">${s.items || 'нет'}</span>
-      <span class="small" title="${esc(s.album)}${s.albumUnder ? ' · ниже 00: ' + esc(s.albumUnder) : ''}">${esc(s.album || '—')}</span>
-      <span class="small muted">${esc(fmtAt(s.at > s.atUnder ? s.at : s.atUnder))}${(s.at > s.atUnder ? s.by : s.byUnder) ? ' · ' + esc(s.at > s.atUnder ? s.by : s.byUnder) : ''}</span>
+  $('#pBody').innerHTML = `<div class="pcards">` + D.sections.map(s => `<button class="pcard scard" data-sec="${esc(s.section)}">
+      <span class="pc-key">Секция</span>
+      <span class="pc-name sc-num">${esc(s.section)}</span>
+      <span class="pc-nums"><span><b>${s.blocks}</b><span>ОБ</span></span><span><b>${s.under || '—'}</b><span>Ниже 00</span></span><span><b>${s.items}</b><span>Доборные</span></span></span>
+      <span class="pc-secs" title="${esc(s.album)}">Альбом: ${esc(s.album || '—')}</span>
+      ${s.albumUnder ? `<span class="pc-secs" title="${esc(s.albumUnder)}">Ниже 00: ${esc(s.albumUnder)}</span>` : ''}
+      <span class="pc-foot">Загружено ${esc(fmtAt(s.at > s.atUnder ? s.at : s.atUnder))}${(s.at > s.atUnder ? s.by : s.byUnder) ? ' · ' + esc(s.at > s.atUnder ? s.by : s.byUnder) : ''}</span>
     </button>`).join('') + `</div>
-    <p class="small muted" style="margin-top:12px">Каждая секция — результат загруженного альбома КЖ2. Повторная загрузка той же секции заменяет её строки (ручные правки сохраняются).</p>`;
+    <p class="small muted" style="margin-top:12px">Каждая секция — результат одного загруженного альбома КЖ2. Повторная загрузка той же секции полностью заменяет её строки.</p>`;
 }
 $('#pTabs').addEventListener('click', async e => { const b = e.target.closest('button'); if (!b || b.dataset.pt === APP.tab) return; if (!await confirmLeaveEdit()) return; APP.tab = b.dataset.pt; renderProject(); });
 $('#pType').onchange = e => { APP.type = e.target.value; renderProject(); };
-$('#pPart').addEventListener('click', e => { const b = e.target.closest('[data-part]'); if (b) { APP.floor = b.dataset.part; renderProject(); } });
+$('#pPart').addEventListener('click', e => { const b = e.target.closest('[data-part]'); if (b) { APP.part = b.dataset.part; renderProject(); } });
 $('#pQ').addEventListener('input', e => { APP.q = e.target.value.trim(); clearTimeout(APP.qt); APP.qt = setTimeout(renderProject, 150); });
 $('#pBack').onclick = async () => { if (!await confirmLeaveEdit()) return; if (APP.section) { APP.section = null; window.scrollTo(0, 0); renderProject(); } else loadHome(); };
 $('#pUpload').onclick = async () => { if (!await confirmLeaveEdit()) return; if (APP.data) startUpload(APP.data.project, APP.section || undefined); };
