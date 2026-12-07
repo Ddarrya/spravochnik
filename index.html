@@ -366,6 +366,56 @@ body.locked .view-wrap{display:none!important}
 #userBar .muted{color:var(--muted)}
 #userBar .ub-btn{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:6px;padding:3px 10px;cursor:pointer}
 #userBar .ub-btn:hover{border-color:var(--accent);color:var(--accent)}
+/* ===== v3.2 — оформление «вариант G»: спокойный список + поиск ===== */
+:root{--bg:#f7f8fa;--panel:#fff;--ink:#111827;--ink2:#374151;--muted:#6b7280;--line:#e5e7eb;--line2:#f1f2f4;--accent:#1d4ed8;--accent-weak:#eef2ff;--accent-ring:rgba(29,78,216,.22);--navy:#0e2a5c;--grad:#1d4ed8}
+body{background:var(--bg);color:var(--ink)}
+header.top{background:var(--navy)!important;color:#fff!important;border:0!important;box-shadow:none!important}
+header.top h1{color:#fff!important}
+header.top .sub,header.top .proj-ctx{color:#c7d3ea!important}
+header.top .logo{background:#2563eb!important;color:#fff!important}
+header.top .btn{background:transparent!important;color:#e5ecf8!important;border:1px solid #3b5b95!important;box-shadow:none!important}
+header.top .btn:hover{border-color:#93b4ef!important;color:#fff!important}
+header.top .btn.primary{background:#2563eb!important;border-color:#2563eb!important;color:#fff!important}
+header.top .btn:disabled{opacity:.45}
+#userBar{background:#0b2350!important;color:#c7d3ea!important;border:0!important}
+#userBar .muted{color:#9fb1d4!important}
+#userBar .ub-btn{background:transparent!important;color:#e5ecf8!important;border-color:#3b5b95!important}
+.btn.primary{background:var(--accent)!important;border-color:var(--accent)!important}
+.g-main{max-width:1100px;margin:0 auto;padding:28px 20px 40px;display:flex;flex-direction:column;gap:18px}
+.g-search{display:flex;flex-direction:column;gap:8px}
+.g-search label{font-size:21px;font-weight:700}
+.g-srch-row{display:flex;gap:8px}
+.g-srch-row input{flex:1;height:50px;border:2px solid var(--accent);border-radius:10px;padding:0 16px;font:inherit;font-size:16px;background:#fff;color:var(--ink)}
+.g-srch-row input:focus{outline:none;box-shadow:0 0 0 3px var(--accent-ring)}
+.g-srch-row .btn{height:50px;padding:0 22px;font-size:15px}
+.g-list,.g-res{background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.g-lhead{padding:14px 18px;border-bottom:1px solid var(--line)}
+.g-lhead h2{margin:0;font-size:16px}
+.g-phead,.g-pline{display:grid;grid-template-columns:24px 70px minmax(0,1fr) 80px 100px 130px;gap:0 12px;align-items:center}
+.g-phead{padding:8px 18px;font-size:11.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.g-prow{border-top:1px solid var(--line2)}
+.g-prow.open{background:#f5f8ff}
+.g-pline{width:100%;padding:11px 18px;border:0;background:transparent;font:inherit;font-size:14px;color:var(--ink);text-align:left;cursor:pointer}
+.g-pline:hover{background:#f8fafc}
+.g-arr{color:#9ca3af;font-size:12px}
+.g-key{font-family:var(--mono);font-size:13px;color:var(--accent)}
+.g-name{font-weight:600}
+.g-num{text-align:right;font-variant-numeric:tabular-nums}
+.g-warn{color:#b45309}
+.g-secs{padding:0 18px 12px 124px;display:flex;flex-direction:column;gap:2px}
+.g-sline,.g-srow{display:grid;grid-template-columns:minmax(0,1fr) 100px 130px 190px;gap:12px;align-items:center;width:100%;padding:8px 10px;border:0;border-radius:6px;background:#fff;font:inherit;font-size:13.5px;color:var(--ink);text-align:left;cursor:pointer}
+.g-sline:hover,.g-srow:hover{background:var(--accent-weak)}
+.g-secs-foot{display:flex;gap:12px;align-items:center;padding-top:6px}
+.g-srow,.g-shead{grid-template-columns:minmax(0,1fr) 90px 90px 100px minmax(0,1.4fr) 180px;border-radius:0;border-top:1px solid var(--line2);padding:11px 18px}
+.g-shead{display:grid;gap:12px;font-size:11.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:10px 18px}
+.g-res-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+.g-res table.grid{margin:0;border:0}
+.g-res mark,#pBody mark{background:#fde68a;color:inherit;border-radius:2px}
+#pPart{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center}
+.g-fl{min-width:36px;height:32px;padding:0 8px;border:1px solid transparent;border-radius:7px;background:transparent;font:inherit;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer}
+.g-fl:hover{border-color:var(--line)}
+.g-fl.on{background:var(--accent);color:#fff}
+@media (max-width:720px){.g-phead{display:none}.g-pline{grid-template-columns:20px 56px minmax(0,1fr) 70px}.g-pline .g-num:nth-of-type(n+4){display:none}.g-secs{padding-left:18px}.g-sline,.g-srow,.g-shead{grid-template-columns:1fr 70px 90px}.g-sline span:nth-child(4),.g-srow span:nth-child(n+5),.g-shead span:nth-child(n+5){display:none}}
 </style>
 </head>
 <body class="locked">
@@ -381,10 +431,22 @@ body.locked .view-wrap{display:none!important}
   <button class="btn" id="hReload" title="Обновить список">⟳ Обновить</button>
   <button class="btn primary" id="hNew">+ Загрузить альбом КЖ2</button>
 </header>
-<main>
-  <div class="pc-toolbar"><input type="search" id="hSearch" placeholder="Поиск по названию или шифру"><span class="small muted" id="hCount"></span></div>
+<main class="g-main">
+  <form class="g-search" id="hForm" role="search">
+    <label for="hSearch">Найти блок или изделие</label>
+    <div class="g-srch-row">
+      <input type="search" id="hSearch" autocomplete="off" placeholder="Марка, уникальный номер или проект — например O.L.S-85A, 17.02.05.02, PNC-28A">
+      <button class="btn primary" type="submit">Найти</button>
+    </div>
+    <div class="small muted">Ищет по всем проектам: наименование блока, уникальный номер, ПНС / ВСП / НПК, наименование доборного. Список проектов ниже фильтруется по названию и шифру.</div>
+  </form>
   <div id="hErr"></div>
-  <div id="hCards" class="pcards"></div>
+  <div id="hResults"></div>
+  <section class="g-list" aria-label="Проекты">
+    <div class="g-lhead"><h2>Проекты <span class="muted" id="hCount"></span></h2></div>
+    <div class="g-phead"><span></span><span>Шифр</span><span>Проект</span><span class="g-num">Секций</span><span class="g-num">Блоков</span><span class="g-num">Доборных</span></div>
+    <div id="hCards"></div>
+  </section>
 </main>
 </div>
 
@@ -472,6 +534,6 @@ body.locked .view-wrap{display:none!important}
 <div id="kzhDlg" role="dialog" aria-modal="true"><div class="box"><p class="msg"></p><input class="inp" type="text"><div class="acts"><button class="btn" data-v="0">Отмена</button><button class="btn primary" data-v="1">OK</button></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
-<script src="db.js?v=3.0"></script>
+<script src="db.js?v=3.2"></script>
 </body>
 </html>

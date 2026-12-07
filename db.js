@@ -4,7 +4,7 @@
    ===================================================================== */
 'use strict';
 (function () {
-  const VERSION = '3.1.3';
+  const VERSION = '3.2.0';
   const CFG = window.SPR_CONFIG || {};
   const ROLE_NAMES = {admin: 'администратор', editor: 'редактор', viewer: 'просмотр', pending: 'нет доступа'};
   const UNDER_FLOOR = '00';
@@ -182,6 +182,13 @@
     async editRows(p) {
       const fix = o => { const r = {id: o.id}; ['name', 'pns', 'vsp', 'npk'].forEach(f => { if (f in o) r[f] = latin(str(o[f])); }); return r; };
       return rpc('edit_rows', {p: {who: (USER && USER.name) || '', blocks: (p.blocks || []).map(fix), items: (p.items || []).map(fix)}});
+    },
+    // поиск по всей базе (v3.2): блоки — наименование, номер, ПНС/ВСП/НПК; доборные — наименование
+    async search(q) {
+      let r;
+      try { r = (await rpc('search_all', {q: latin(str(q))})) || {}; }
+      catch (e) { if (/search_all/.test(e.message)) throw new Error('Поиск ещё не включён в базе: запустите в Supabase файл «Поиск 3.2.sql» (SQL Editor → Run).'); throw e; }
+      return {nb: +r.nb || 0, ni: +r.ni || 0, blocks: r.blocks || [], items: r.items || []};
     },
     async renameProject(key, name) { return rpc('rename_project', {k: str(key), nm: str(name)}); },
     async deleteSection(key, section) { return rpc('delete_section', {k: str(key), sec: str(section)}); },
