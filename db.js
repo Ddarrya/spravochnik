@@ -4,7 +4,7 @@
    ===================================================================== */
 'use strict';
 (function () {
-  const VERSION = '3.1.0';
+  const VERSION = '3.1.1';
   const CFG = window.SPR_CONFIG || {};
   const ROLE_NAMES = {admin: 'администратор', editor: 'редактор', viewer: 'просмотр', pending: 'нет доступа'};
   const UNDER_FLOOR = '00';

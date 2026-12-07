@@ -1332,7 +1332,7 @@ function renderOrder() {
         const moved = lastMoved && lastMoved.pg === P.idx && lastMoved.k === b.k;
         h += `<tr${moved ? ' class="moved"' : ''}><td class="num" style="white-space:nowrap">
             <button class="btn small ord-btn" data-pg="${P.idx}" data-k="${b.k}" data-step="-1" title="Поднять на одну позицию" ${b.num === 1 ? 'disabled' : ''}>▲</button><button class="btn small ord-btn" data-pg="${P.idx}" data-k="${b.k}" data-step="1" title="Опустить на одну позицию" ${b.num === P.seq.length ? 'disabled' : ''}>▼</button>
-            <input class="ord-in" type="number" min="${P.numStart || 1}" max="${P.seq.length + (P.numStart || 1) - 1}" data-pg="${P.idx}" data-k="${b.k}" value="${b.num + (P.numStart || 1) - 1}" title="Впишите новый номер и нажмите Enter"></td><td class="mono"><span class="link" data-open="${P.idx}" data-hl="${esc(o.key)}">${esc((o.pfx || '') + o.raw + (o.sfx || ''))}</span></td>
+            <input class="ord-in" type="number" min="${P.numStart || 1}" max="${P.seq.length + (P.numStart || 1) - 1}" data-pg="${P.idx}" data-k="${b.k}" value="${b.num + (P.numStart || 1) - 1}" title="Впишите новый номер и нажмите Enter"></td><td class="mono"><span class="link" data-open="${P.idx}" data-hl="${esc(o.key)}" title="На чертеже: ${esc((o.pfx || '') + o.raw + (o.sfx || ''))}">${esc(dispMark(o))}</span></td>
           <td>${b.pns.map(i => chipMv(P, i)).join('')}</td><td>${b.vsp.map(i => chipMv(P, i)).join('')}</td>${hasNpk ? `<td>${b.npk.map(i => chipMv(P, i)).join('')}</td>` : ''}</tr>`;
       }
       h += '</tbody></table>';
