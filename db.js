@@ -1,10 +1,11 @@
 /* =====================================================================
    Справочник проектов — связь с базой Supabase и вход через Google (версия 3.0)
    Здесь всё, что в Google-версии делал Code.gs. Логика разбора альбомов — в app.js, без изменений.
+   3.3.0: раздел «Перемещение ЦФДЭ → ОКЦ» — файл kontrol.js (загружается после app.js), команда gas('ctl', …).
    ===================================================================== */
 'use strict';
 (function () {
-  const VERSION = '3.2.1';
+  const VERSION = '3.3.0';
   const CFG = window.SPR_CONFIG || {};
   const ROLE_NAMES = {admin: 'администратор', editor: 'редактор', viewer: 'просмотр', pending: 'нет доступа'};
   const UNDER_FLOOR = '00';
@@ -190,6 +191,17 @@
       catch (e) { if (/search_all/.test(e.message)) throw new Error('Поиск ещё не включён в базе: запустите в Supabase файл «Поиск 3.2.sql» (SQL Editor → Run).'); throw e; }
       return {nb: +r.nb || 0, ni: +r.ni || 0, blocks: r.blocks || [], items: r.items || []};
     },
+    // раздел «Перемещение ЦФДЭ → ОКЦ» (v3.3): функции базы ctl_…
+    async ctl(fn, args) {
+      fn = str(fn);
+      if (!/^ctl_[a-z_]+$/.test(fn)) throw new Error('Неизвестная команда: ' + fn);
+      try { return await rpc(fn, args || {}); }
+      catch (e) {
+        if (/schema cache|could not find the function|does not exist/i.test(e.message) && /ctl_/.test(e.message))
+          throw new Error('Раздел ещё не включён в базе: запустите в Supabase файл «Контроль 3.3.sql» (SQL Editor → Run).');
+        throw e;
+      }
+    },
     async renameProject(key, name) { return rpc('rename_project', {k: str(key), nm: str(name)}); },
     async deleteSection(key, section) { return rpc('delete_section', {k: str(key), sec: str(section)}); },
     async getMarks(album) {
@@ -225,7 +237,7 @@
     return rows.filter(r => r.some(v => String(v).trim() !== ''));
   }
   // заголовки сравниваются без учёта регистра, «ё/е», лишних пробелов и знаков
-  const norm = v => str(v).toLowerCase().replace(/ё/g, 'е').replace(/[\s\u00a0]+/g, ' ').replace(/[«»"]/g, '').trim();
+  const norm = v => str(v).toLowerCase().replace(/ё/g, 'е').replace(/[\s ]+/g, ' ').replace(/[«»"]/g, '').trim();
   function sheetKind(head, fileName) {
     const h = head.map(norm), has = t => h.includes(norm(t));
     if (has('Наименование блока') || has('Уникальное наименование блока')) return 'blocks';
@@ -365,10 +377,17 @@
     }
   }
 
+  // app.js, затем раздел «Перемещение ЦФДЭ → ОКЦ» (kontrol.js) — он пользуется функциями app.js
   function loadApp() {
     const s = document.createElement('script');
     s.src = 'app.js?v=' + VERSION;
     s.onerror = () => showAuth('<p class="auth-err">Не загрузился файл app.js. Проверьте, что он лежит рядом с index.html.</p>');
+    s.onload = () => {
+      const k = document.createElement('script');
+      k.src = 'kontrol.js?v=' + VERSION;
+      k.onerror = () => console.warn('Не загрузился kontrol.js — раздел «Перемещение ЦФДЭ → ОКЦ» недоступен. Проверьте, что файл лежит рядом с index.html.');
+      document.body.appendChild(k);
+    };
     document.body.appendChild(s);
   }
 
