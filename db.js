@@ -2,10 +2,12 @@
    Справочник проектов — связь с базой Supabase и вход через Google (версия 3.0)
    Здесь всё, что в Google-версии делал Code.gs. Логика разбора альбомов — в app.js, без изменений.
    3.3.0: раздел «Перемещение ЦФДЭ → ОКЦ» — файл kontrol.js (загружается после app.js), команда gas('ctl', …).
+   3.4.0: версии КЖ секции (таблица kzh_versions, SQL «Версии КЖ 3.4.sql»): getSectionRows, getVersions, versionNote;
+          saveAlbum передаёт версию (что выдано, памятка, изменения) и ручные правки, заменяемые принятыми изменениями.
    ===================================================================== */
 'use strict';
 (function () {
-  const VERSION = '3.3.0';
+  const VERSION = '3.4.0';
   const CFG = window.SPR_CONFIG || {};
   const ROLE_NAMES = {admin: 'администратор', editor: 'редактор', viewer: 'просмотр', pending: 'нет доступа'};
   const UNDER_FLOOR = '00';
@@ -99,6 +101,7 @@
       natCmp(a[K], b[K]) || ti(a[TP]) - ti(b[TP]) || natCmp(a[SC], b[SC]) ||
       floorKey(a[FL]) - floorKey(b[FL]) || natCmp(a[FL], b[FL]) || ia - ib).map(x => x[0]);
   }
+  const sortRowsOf = (k, rows) => k === 'blocks' ? sortBlocks(rows) : sortItems(rows);
   const inPart = (floor, part) => part === 'all' || (part === 'under') === (floor === UNDER_FLOOR);
 
   /* ---------- запросы ---------- */
@@ -146,6 +149,11 @@
       };
       blocks.forEach(r => add(r, 'blocks', 'blocks', 4));
       items.forEach(r => add(r, 'items', 'items', 5));
+      // последняя версия КЖ каждой секции (3.4); без таблицы версий — просто без них
+      try {
+        const vs = await q(sb.from('kzh_versions').select('id,section,n,at,issued,who').eq('project_key', key).order('id').range(0, 4999));
+        vs.forEach(v => { const s = secs[v.section]; if (s && (!s.ver || v.n > s.ver.n)) s.ver = {n: v.n, at: v.at, issued: v.issued, who: v.who}; });
+      } catch (e) { /* SQL 3.4 ещё не выполнен */ }
       return {
         project: p,
         blocks: {head: HEAD.blocks, rows: blocks},
@@ -177,11 +185,33 @@
         blocks: (p.blocks || []).map(r => latinRow('blocks', fit(r, 12))),
         items: (p.items || []).map(r => latinRow('items', fit(r, 7)))
       };
+      if (p.version) body.version = {issued: str(p.version.issued), note: str(p.version.note), mode: str(p.version.mode), changes: p.version.changes || []};
+      if (p.dropEdits) body.dropEdits = p.dropEdits;
       return rpc('save_album', {p: body});
     },
+    // строки части секции, которые уже в базе (3.4): для сравнения с новым КЖ
+    async getSectionRows(key, section, part) {
+      key = latin(str(key)); section = latin(str(section)); part = str(part) || 'all';
+      const get = async k => sortRowsOf(k, (await fetchAll(k, s => s.eq('project_key', key).eq('section', section)))
+        .filter(r => inPart(r.floor, part)).map(r => withMeta(toRow(k, r), r)));
+      let dels = [];
+      try { dels = await fetchAll('manual_dels', s => s.eq('project_key', key).eq('section', section)); } catch (e) { /* SQL 3.4 ещё не выполнен */ }
+      return {blocks: await get('blocks'), items: await get('items'), dels: dels.filter(d => inPart(d.floor, part))};
+    },
+    // версии КЖ секции (3.4), новые сверху
+    async getVersions(key, section) {
+      try {
+        const rows = await fetchAll('kzh_versions', s => s.eq('project_key', latin(str(key))).eq('section', latin(str(section))));
+        return rows.sort((a, b) => b.n - a.n || b.id - a.id);
+      } catch (e) {
+        if (/kzh_versions/.test(e.message)) throw new Error('Версии КЖ ещё не включены в базе: запустите в Supabase файл «Версии КЖ 3.4.sql» (SQL Editor → Run).');
+        throw e;
+      }
+    },
+    async versionNote(id, issued, note) { return rpc('kzh_version_note', {vid: +id, issued: str(issued), note: str(note)}); },
     // ручные правки: blocks [{id, name?, pns?, vsp?, npk?}], items [{id, name}]
     async editRows(p) {
-      const fix = o => { const r = {id: o.id}; ['name', 'pns', 'vsp', 'npk'].forEach(f => { if (f in o) r[f] = latin(str(o[f])); }); return r; };
+      const fix = o => { const r = {id: o.id}; if (o.del) { r.del = true; return r; } ['name', 'pns', 'vsp', 'npk'].forEach(f => { if (f in o) r[f] = latin(str(o[f])); }); return r; };
       return rpc('edit_rows', {p: {who: (USER && USER.name) || '', blocks: (p.blocks || []).map(fix), items: (p.items || []).map(fix)}});
     },
     // поиск по всей базе (v3.2): блоки — наименование, номер, ПНС/ВСП/НПК; доборные — наименование
