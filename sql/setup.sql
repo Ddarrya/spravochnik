@@ -910,3 +910,33 @@ $$;
 
 revoke execute on function public.blk_core(text), public.get_kit_stats() from anon, public;
 grant execute on function public.blk_core(text), public.get_kit_stats() to authenticated;
+
+-- ===== 3.6.1: ускорение главной (полоски сверки: ключ марки один раз на марку) =====
+create index if not exists blocks_key on public.blocks (project_key);
+create index if not exists items_key on public.items (project_key);
+create index if not exists block_kits_key on public.block_kits (project_key, core);
+
+-- Полоски сверки: марка → ключ считается один раз на марку, а не на каждую строку
+create or replace function public.get_kit_stats() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare res jsonb;
+begin
+  if not public.is_member() then return '[]'::jsonb; end if;
+  with n as (
+    select project_key, section, name, count(*) as cnt from public.blocks group by project_key, section, name
+  ), c as (
+    select project_key, section, cnt, public.blk_core(name) as core from n
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('key', project_key, 'sec', section, 'total', total, 'kit', kit) order by project_key, section), '[]'::jsonb)
+  into res
+  from (
+    select c.project_key, c.section, sum(c.cnt) as total, coalesce(sum(c.cnt) filter (where k.core is not null), 0) as kit
+    from c left join (select distinct project_key, core from public.block_kits) k on k.project_key = c.project_key and k.core = c.core
+    where c.core is not null
+    group by c.project_key, c.section
+  ) t;
+  return res;
+end $$;
+revoke execute on function public.get_kit_stats() from anon, public;
+grant execute on function public.get_kit_stats() to authenticated;
+
