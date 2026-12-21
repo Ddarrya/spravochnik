@@ -6,10 +6,12 @@
           saveAlbum передаёт версию (что выдано, памятка, изменения) и ручные правки, заменяемые принятыми изменениями.
    3.5.0: «Блоки (расшивка)» — файл blocks.js (загружается после kontrol.js), таблица block_kits, SQL «3.5 Расшивка блоков.sql»:
           getBlockKits, saveBlockKits, deleteBlockKit. Исправлено: saveAlbum теперь передаёт restoredDels.
+   3.6.0: навигация «секция → этаж → блок» и карточка блока — файл nav.js (загружается после blocks.js);
+          getKitStats (SQL «3.6 Навигация по блокам.sql», без него просто нет полосок сверки), getBlockLog.
    ===================================================================== */
 'use strict';
 (function () {
-  const VERSION = '3.5.0';
+  const VERSION = '3.6.0';
   const CFG = window.SPR_CONFIG || {};
   const ROLE_NAMES = {admin: 'администратор', editor: 'редактор', viewer: 'просмотр', pending: 'нет доступа'};
   const UNDER_FLOOR = '00';
@@ -228,6 +230,17 @@
         files: (k.files || []).map(str)}));
       return rpc('save_block_kits', {p: {key: latin(str(p.key)), who: str(p.who) || (USER && USER.name) || '', kits}});
     },
+    // сводка сверки по проектам и секциям (3.6): [{key, sec, total, kit}]; без SQL 3.6 — null
+    async getKitStats() {
+      try { return (await rpc('get_kit_stats')) || []; }
+      catch (e) { if (/get_kit_stats|block_kits|function/i.test(e.message)) return null; throw e; }
+    },
+    // журнал ручных правок одного блока (3.6)
+    async getBlockLog(key, uid) {
+      if (!str(uid)) return [];
+      const rows = await q(sb.from('edits_log').select('at,who,field,old_value,new_value,floor,pos').eq('project_key', latin(str(key))).eq('uid', str(uid)).order('id', {ascending: false}).range(0, 199));
+      return rows || [];
+    },
     async deleteBlockKit(key, core) { return rpc('delete_block_kit', {k: latin(str(key)), c: latin(str(core))}); },
     // ручные правки: blocks [{id, name?, pns?, vsp?, npk?}], items [{id, name}]
     async editRows(p) {
@@ -433,6 +446,12 @@
     const b = document.createElement('script');
     b.src = 'blocks.js?v=' + VERSION;
     b.onerror = () => console.warn('Не загрузился blocks.js — раздел «Блоки (расшивка)» недоступен. Проверьте, что файл лежит рядом с index.html.');
+    b.onload = () => { // навигация по этажам и карточка блока (3.6) — после blocks.js, пользуется его разбором марок
+      const n = document.createElement('script');
+      n.src = 'nav.js?v=' + VERSION;
+      n.onerror = () => console.warn('Не загрузился nav.js — экран этажей и карточка блока недоступны.');
+      document.body.appendChild(n);
+    };
     document.body.appendChild(b);
   }
   function loadApp() {
