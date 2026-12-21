@@ -216,9 +216,10 @@
   const kitStr = (list, withQty = true) => list.map(x => x.m + (withQty && x.qty > 1 ? ' ×' + x.qty : '')).join(' · ');
   const famList = (list, f) => [...new Set(list.filter(x => P.famOf(x.m) === f).map(x => x.m))].sort();
   /* сверка строки справочника с файлом блока */
-  function check(b) {
+  const check = b => checkWith(b, B.kits);
+  function checkWith(b, kits) {
     if (!b.k) return {st: 'skip'};
-    const kit = kitOf(b.k.core);
+    const kit = kits.find(k => k.core === b.k.core);
     if (!kit) return {st: 'nofile'};
     const exp = P.expectedKit(kit, b.k.u);
     if (b.k.sob) return {st: 'sob', exp};
@@ -232,6 +233,8 @@
     if (famList(exp, 'npk').length || b.npk) cmp('npk', 'НПК', b.npk);
     return {st: why.length ? 'diff' : 'ok', exp, why};
   }
+  // для экрана этажей и карточки блока (nav.js, 3.6)
+  window.BLK = {check: checkWith, famList, kitStr, openBlk: (key, sec) => openBlk(key, sec)};
 
   function render() {
     const D = APP.data, body = el('bkBody');
