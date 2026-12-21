@@ -4,10 +4,12 @@
    3.3.0: раздел «Перемещение ЦФДЭ → ОКЦ» — файл kontrol.js (загружается после app.js), команда gas('ctl', …).
    3.4.0: версии КЖ секции (таблица kzh_versions, SQL «Версии КЖ 3.4.sql»): getSectionRows, getVersions, versionNote;
           saveAlbum передаёт версию (что выдано, памятка, изменения) и ручные правки, заменяемые принятыми изменениями.
+   3.5.0: «Блоки (расшивка)» — файл blocks.js (загружается после kontrol.js), таблица block_kits, SQL «3.5 Расшивка блоков.sql»:
+          getBlockKits, saveBlockKits, deleteBlockKit. Исправлено: saveAlbum теперь передаёт restoredDels.
    ===================================================================== */
 'use strict';
 (function () {
-  const VERSION = '3.4.0';
+  const VERSION = '3.5.0';
   const CFG = window.SPR_CONFIG || {};
   const ROLE_NAMES = {admin: 'администратор', editor: 'редактор', viewer: 'просмотр', pending: 'нет доступа'};
   const UNDER_FLOOR = '00';
@@ -187,6 +189,7 @@
       };
       if (p.version) body.version = {issued: str(p.version.issued), note: str(p.version.note), mode: str(p.version.mode), changes: p.version.changes || []};
       if (p.dropEdits) body.dropEdits = p.dropEdits;
+      if (Array.isArray(p.restoredDels) && p.restoredDels.length) body.restoredDels = p.restoredDels.map(Number).filter(n => n > 0); // 3.5: исправление — раньше не передавалось
       return rpc('save_album', {p: body});
     },
     // строки части секции, которые уже в базе (3.4): для сравнения с новым КЖ
@@ -209,6 +212,23 @@
       }
     },
     async versionNote(id, issued, note) { return rpc('kzh_version_note', {vid: +id, issued: str(issued), note: str(note)}); },
+    // комплектации блоков проекта (3.5)
+    async getBlockKits(key) {
+      try {
+        const rows = await fetchAll('block_kits', s => s.eq('project_key', latin(str(key))));
+        return rows.map(r => ({id: r.id, core: r.core, sob: !!r.sob, marks: r.marks || [], items: Array.isArray(r.items) ? r.items : [], files: Array.isArray(r.files) ? r.files : [], at: r.at, who: r.who}));
+      } catch (e) {
+        if (/block_kits/.test(e.message)) throw new Error('Расшивка блоков ещё не включена в базе: запустите в Supabase файл «3.5 Расшивка блоков.sql» (SQL Editor → Run).');
+        throw e;
+      }
+    },
+    async saveBlockKits(p) {
+      const kits = (p.kits || []).map(k => ({core: latin(str(k.core)), sob: !!k.sob, marks: (k.marks || []).map(m => latin(str(m))),
+        items: (k.items || []).map(x => ({m: latin(str(x.m)), name: str(x.name), qty: +x.qty || 1, kind: x.kind === 'd' ? 'd' : 'a', u: !!x.u})),
+        files: (k.files || []).map(str)}));
+      return rpc('save_block_kits', {p: {key: latin(str(p.key)), who: str(p.who) || (USER && USER.name) || '', kits}});
+    },
+    async deleteBlockKit(key, core) { return rpc('delete_block_kit', {k: latin(str(key)), c: latin(str(core))}); },
     // ручные правки: blocks [{id, name?, pns?, vsp?, npk?}], items [{id, name}]
     async editRows(p) {
       const fix = o => { const r = {id: o.id}; if (o.del) { r.del = true; return r; } ['name', 'pns', 'vsp', 'npk'].forEach(f => { if (f in o) r[f] = latin(str(o[f])); }); return r; };
@@ -408,6 +428,13 @@
   }
 
   // app.js, затем раздел «Перемещение ЦФДЭ → ОКЦ» (kontrol.js) — он пользуется функциями app.js
+  // «Блоки (расшивка)» (blocks.js, с версии 3.5) — после kontrol.js, пользуется функциями app.js
+  function loadBlocks() {
+    const b = document.createElement('script');
+    b.src = 'blocks.js?v=' + VERSION;
+    b.onerror = () => console.warn('Не загрузился blocks.js — раздел «Блоки (расшивка)» недоступен. Проверьте, что файл лежит рядом с index.html.');
+    document.body.appendChild(b);
+  }
   function loadApp() {
     const s = document.createElement('script');
     s.src = 'app.js?v=' + VERSION;
@@ -415,7 +442,8 @@
     s.onload = () => {
       const k = document.createElement('script');
       k.src = 'kontrol.js?v=' + VERSION;
-      k.onerror = () => console.warn('Не загрузился kontrol.js — раздел «Перемещение ЦФДЭ → ОКЦ» недоступен. Проверьте, что файл лежит рядом с index.html.');
+      k.onerror = () => { console.warn('Не загрузился kontrol.js — раздел «Перемещение ЦФДЭ → ОКЦ» недоступен. Проверьте, что файл лежит рядом с index.html.'); loadBlocks(); };
+      k.onload = loadBlocks;
       document.body.appendChild(k);
     };
     document.body.appendChild(s);
