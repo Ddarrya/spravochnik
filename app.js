@@ -2556,7 +2556,7 @@ function renderProject() {
     return renderSectionCards();
   }
   $('#pTitle').textContent = `Секция ${S1.section}`;
-  $('#pSub').textContent = `${p.name} · шифр ${p.key}` + (S1.album ? ` · альбом «${S1.album}» (${fmtAt(S1.at)})` : '') + (S1.albumUnder ? ` · ниже 00: «${S1.albumUnder}» (${fmtAt(S1.atUnder)})` : '');
+  $('#pSub').textContent = `${p.name} · шифр ${p.key}` + (S1.ver ? ` · версия КЖ ${S1.ver.n} от ${fmtAt(S1.ver.at).slice(0, 10)}${S1.ver.issued ? ' (' + S1.ver.issued + ')' : ''}` : '') + (S1.album ? ` · альбом «${S1.album}» (${fmtAt(S1.at)})` : '') + (S1.albumUnder ? ` · ниже 00: «${S1.albumUnder}» (${fmtAt(S1.atUnder)})` : '');
   const tb = {head: D.blocks.head, rows: secRows(D.blocks, S1.section)}, ti = {head: D.items.head, rows: secRows(D.items, S1.section)};
   $('#pcB').textContent = tb.rows.length;
   $('#pcI').textContent = ti.rows.length;
@@ -2572,6 +2572,7 @@ function renderProject() {
     .map(([v, t]) => `<button class="btn small${(APP.part || '') === v ? ' primary' : ''}" data-part="${v}">${t}</button>`).join(' ');
   const showNpk = APP.tab === 'blocks' && (APP.edit || tb.rows.some(r => r[iNpk]));
   updateEditBar();
+  updateVerBtn();
   const cols = APP.tab === 'blocks'
     ? ['Этаж', 'Расположение', 'Наименование блока', 'Уникальный номер', 'Уникальное наименование блока', 'ПНС', 'ВСП'].concat(showNpk ? ['НПК'] : [])
     : ['Тип изделия', 'Этаж', 'Наименование изделия'];
@@ -2584,12 +2585,14 @@ function renderProject() {
   if (!tbl.rows.length) { $('#pBody').innerHTML = `<div class="empty">В этом справочнике секции нет строк.</div>`; return; }
   const LIMIT = 3000;
   const wrap = new Set(['ПНС', 'ВСП', 'НПК', 'Уникальное наименование блока']);
-  let prevPart = null, prevType = null, h = `<table class="grid"><thead><tr><th class="num">№</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>`;
+  const delCol = APP.edit ? 1 : 0; // ручное удаление строк (3.4)
+  let prevPart = null, prevType = null, h = `<table class="grid"><thead><tr><th class="num">№</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}${delCol ? '<th>Удалить</th>' : ''}</tr></thead><tbody>`;
   rows.slice(0, LIMIT).forEach((r, n) => {
-    if (APP.tab === 'items' && r[iType] !== prevType) { prevType = r[iType]; h += `<tr class="section"><td colspan="${cols.length + 1}">${esc(prevType)}</td></tr>`; }
+    if (APP.tab === 'items' && r[iType] !== prevType) { prevType = r[iType]; h += `<tr class="section"><td colspan="${cols.length + 1 + delCol}">${esc(prevType)}</td></tr>`; }
     const part = r[iFl] === '00' ? 'Ниже 00' : 'ОБ';
-    if (hasUnder && !APP.part && part !== prevPart) { prevPart = part; h += `<tr class="section"><td colspan="${cols.length + 1}">${part}</td></tr>`; }
-    h += `<tr${r._ed && r._ed.length ? ' class="edited"' : ''}><td class="num">${n + 1}</td>${ix.map((i, k) => cellHtml(r, i, cols[k], wrap)).join('')}</tr>`;
+    if (hasUnder && !APP.part && part !== prevPart) { prevPart = part; h += `<tr class="section"><td colspan="${cols.length + 1 + delCol}">${part}</td></tr>`; }
+    const del = APP.edit && r._id && APP.pend[APP.tab][r._id] && APP.pend[APP.tab][r._id].del;
+    h += `<tr class="${r._ed && r._ed.length ? 'edited' : ''}${del ? ' rdel-on' : ''}"><td class="num">${n + 1}</td>${ix.map((i, k) => cellHtml(r, i, cols[k], wrap)).join('')}${delCol ? `<td>${r._id ? `<button class="btn small rdel" data-del="${r._id}" title="${del ? 'Не удалять' : 'Удалить строку'}">${del ? '↺' : '✕'}</button>` : ''}</td>` : ''}</tr>`;
   });
   h += '</tbody></table>';
   if (rows.length > LIMIT) h += `<p class="small muted">Показаны первые ${LIMIT} строк. Уточните поиск или скачайте Excel.</p>`;
@@ -2603,11 +2606,22 @@ const pendCount = () => Object.keys(APP.pend.blocks).length + Object.keys(APP.pe
 function cellHtml(r, i, col, wrap) {
   const f = EDIT_FIELDS[APP.tab][col], cls = (wrap.has(col) ? 'wrap' : '') + (/Наименование|номер/.test(col) ? ' mono' : '');
   const manual = f && r._ed && r._ed.includes(f);
-  if (APP.edit && f && r._id) {
+  if (APP.edit && f && r._id && !(APP.pend[APP.tab][r._id] || {}).del) {
     const p = APP.pend[APP.tab][r._id], v = p && f in p ? p[f] : r[i];
     return `<td class="${cls}"><input class="ced${p && f in p ? ' changed' : ''}" data-id="${r._id}" data-f="${f}" data-orig="${esc(r[i])}" value="${esc(v)}" spellcheck="false"></td>`;
   }
   return `<td class="${cls}">${esc(r[i])}${manual ? '<span class="edm" title="Исправлено вручную">✎</span>' : ''}</td>`;
+}
+function updateVerBtn() {
+  let b = $('#pVerBtn');
+  if (!b) {
+    b = document.createElement('button'); b.id = 'pVerBtn'; b.className = 'btn small'; b.textContent = '🕘 Версии КЖ';
+    b.title = 'Версии КЖ этой секции: что выдано, памятки, изменения между загрузками';
+    b.onclick = showVersions;
+    const bar = $('#pEditBar');
+    if (bar) bar.before(b); else $('#pTools').appendChild(b);
+  }
+  b.hidden = !APP.section;
 }
 function updateEditBar() {
   let bar = $('#pEditBar');
@@ -2622,7 +2636,7 @@ function updateEditBar() {
   const n = pendCount();
   bar.innerHTML = APP.edit
     ? `<button class="btn small primary" data-ea="save"${n ? '' : ' disabled'}>Сохранить${n ? ' (' + n + ')' : ''}</button> <button class="btn small" data-ea="cancel">Отмена</button>`
-    : `<button class="btn small" data-ea="start" title="Исправить наименования, ПНС / ВСП / НПК, наименования доборных">✎ Править</button>`;
+    : `<button class="btn small" data-ea="start" title="Исправить наименования, ПНС / ВСП / НПК, наименования доборных; удалить строку">✎ Править</button>`;
 }
 async function confirmLeaveEdit() {
   if (!APP.edit) return true;
@@ -2634,19 +2648,27 @@ async function editAction(a) {
   if (a === 'start') { APP.edit = true; APP.pend = {blocks: {}, items: {}}; renderProject(); return; }
   if (a === 'cancel') { if (await confirmLeaveEdit()) renderProject(); return; }
   if (a !== 'save' || !pendCount()) return;
-  const B = Object.entries(APP.pend.blocks).map(([id, o]) => ({id: +id, ...o}));
-  const I = Object.entries(APP.pend.items).map(([id, o]) => ({id: +id, ...o}));
-  if (I.some(o => !String(o.name || '').trim())) { await tellUser('Наименование доборного изделия не может быть пустым.'); return; }
+  const B = Object.entries(APP.pend.blocks).map(([id, o]) => o.del ? {id: +id, del: true} : {id: +id, ...o});
+  const I = Object.entries(APP.pend.items).map(([id, o]) => o.del ? {id: +id, del: true} : {id: +id, ...o});
+  if (I.some(o => !o.del && !String(o.name || '').trim())) { await tellUser('Наименование доборного изделия не может быть пустым.'); return; }
+  const nDel = B.filter(o => o.del).length + I.filter(o => o.del).length;
+  if (nDel && !await askUser(`Удалить строк: ${nDel}?\nУдаление записывается в журнал правок. При следующей загрузке КЖ эти позиции не вернутся сами: в окне изменений они будут неотмеченными с пометкой «удалено вручную».`)) return;
   busy(true, 'Сохраняю правки…', .5);
   try {
     const r = await gas('editRows', {blocks: B, items: I});
     busy(false);
     APP.edit = false; APP.pend = {blocks: {}, items: {}};
-    await tellUser(`Сохранено: блоков — ${r.blocks}, доборных — ${r.items}. Правки записаны в журнал и сохранятся при повторной загрузке альбома.`);
+    await tellUser(`Сохранено: блоков — ${r.blocks}, доборных — ${r.items}${r.deleted ? `, удалено строк — ${r.deleted}` : ''}. Правки записаны в журнал и сохранятся при повторной загрузке альбома.`);
     APP.loaded = false;
     openProject(APP.cur, APP.section);
   } catch (e) { busy(false); tellUser('Не удалось сохранить правки: ' + errText(e)); }
 }
+$('#pBody').addEventListener('click', e => { // ручное удаление строки (3.4): отметить / снять отметку
+  const b = e.target.closest('[data-del]'); if (!b || !APP.edit) return;
+  const P = APP.pend[APP.tab], id = b.dataset.del;
+  if (P[id] && P[id].del) delete P[id]; else P[id] = {del: true};
+  renderProject();
+});
 $('#pBody').addEventListener('input', e => {
   const t = e.target.closest('.ced'); if (!t) return;
   const P = APP.pend[APP.tab], id = t.dataset.id, f = t.dataset.f;
@@ -2661,8 +2683,10 @@ $('#pBody').addEventListener('input', e => {
   st.textContent = `#pBody input.ced{width:100%;min-width:90px;box-sizing:border-box;font:inherit;font-size:13px;border:1px solid #cbd5e1 !important;border-radius:5px !important;padding:3px 6px !important;background:#fff !important;color:#111827 !important;box-shadow:none !important}
 #pBody input.ced[data-f=name]{min-width:220px}
 #pBody input.ced:focus{outline:none;border-color:#3b82f6 !important;box-shadow:0 0 0 2px #dbeafe !important}
+#pBody tr.rdel-on td{text-decoration:line-through;color:#b42318;background:#fdf1f1}#pBody tr.rdel-on td:last-child{text-decoration:none}
+#pBody .rdel{padding:0 7px;color:#b42318}
 #pBody input.ced.changed{border-color:#f59e0b !important;background:#fff4d6 !important}
-.edm{color:#3b82f6;margin-left:5px;font-size:11px;cursor:help}#pEditBar{margin-left:auto;display:inline-flex;gap:6px}`;
+.edm{color:#3b82f6;margin-left:5px;font-size:11px;cursor:help}#pEditBar{margin-left:auto;display:inline-flex;gap:6px}#pVerBtn{margin-left:auto}#pVerBtn+#pEditBar{margin-left:6px}`;
   document.head.appendChild(st);
 })();
 
@@ -2675,9 +2699,10 @@ function renderSectionCards() {
       <span class="pc-nums"><span><b>${s.blocks}</b><span>ОБ</span></span><span><b>${s.under || '—'}</b><span>Ниже 00</span></span><span><b>${s.items}</b><span>Доборные</span></span></span>
       <span class="pc-secs" title="${esc(s.album)}">Альбом: ${esc(s.album || '—')}</span>
       ${s.albumUnder ? `<span class="pc-secs" title="${esc(s.albumUnder)}">Ниже 00: ${esc(s.albumUnder)}</span>` : ''}
+      ${s.ver ? `<span class="pc-secs" title="${esc(s.ver.issued || '')}">Версия КЖ ${s.ver.n} · ${esc(fmtAt(s.ver.at).slice(0, 10))}${s.ver.issued ? ' · ' + esc(s.ver.issued) : ''}</span>` : ''}
       <span class="pc-foot">Загружено ${esc(fmtAt(s.at > s.atUnder ? s.at : s.atUnder))}${(s.at > s.atUnder ? s.by : s.byUnder) ? ' · ' + esc(s.at > s.atUnder ? s.by : s.byUnder) : ''}</span>
     </button>`).join('') + `</div>
-    <p class="small muted" style="margin-top:12px">Каждая секция — результат одного загруженного альбома КЖ2. Повторная загрузка той же секции полностью заменяет её строки.</p>`;
+    <p class="small muted" style="margin-top:12px">Каждая секция — результат одного загруженного альбома КЖ2. Повторная загрузка той же секции сохраняет уже загруженное (расположение, ПНС/ВСП, ручные правки) и добавляет новое; отличия нового КЖ показываются на подтверждение. У каждой загрузки — версия КЖ с датой и памяткой.</p>`;
 }
 $('#pTabs').addEventListener('click', async e => { const b = e.target.closest('button'); if (!b || b.dataset.pt === APP.tab) return; if (!await confirmLeaveEdit()) return; APP.tab = b.dataset.pt; renderProject(); });
 $('#pType').onchange = e => { APP.type = e.target.value; renderProject(); };
@@ -2919,6 +2944,282 @@ function marksChanged() {
   }, 800);
 }
 
+/* ================= Версии КЖ (3.4) =================
+   Повторная загрузка секции сравнивается с тем, что уже в справочнике. Что не изменилось — остаётся как было
+   (расположение, ПНС/ВСП/НПК, ручные правки). Изменения нового КЖ показываются списком и применяются только принятые.
+   У каждой загрузки — версия: дата, кто, альбом, «что выдано», памятка и список изменений. */
+const VER = {};
+const posNum = p => { const n = parseInt(p, 10); return isNaN(n) ? 0 : n; };
+const kitTokens = r => [r[9], r[10], r[11]].join(', ').split(',').map(x => x.trim()).filter(Boolean).sort().join('|');
+const KIT_F = [[9, 'pns', 'ПНС'], [10, 'vsp', 'ВСП'], [11, 'npk', 'НПК']];
+const flSort = (a, b) => { const k = f => /^\d+$/.test(f) ? +f : /кровл/i.test(f) ? 998 : 999; return k(a) - k(b) || String(a).localeCompare(String(b)); };
+
+/* Сравнение: old — строки части секции из базы, dir — новый разбор. Возвращает список изменений с выбором по умолчанию. */
+function diffSection(old, dir) {
+  const ch = [];
+  const mdels = (old.dels || []).map(d => ({...d, used: false}));
+  const markDel = c => { // позиция, удалённая вручную, снова есть в КЖ — по умолчанию не возвращаем
+    const d = mdels.find(x => !x.used && x.kind === c.k && x.floor === c.fl && (c.k === 'b' ? x.name === c.new : x.type === c.type && (x.orig === c.new || x.name === c.new)));
+    if (d) { d.used = true; c.ok = false; c.delId = d.id; c.why = `удалено вручную ${fmtAt(d.at).slice(0, 10)}${d.who ? ', ' + d.who : ''}`; }
+    return c;
+  };
+  let sameB = 0, sameI = 0;
+  // ---- блоки: по этажам
+  const floors = [...new Set(old.blocks.map(r => r[4]).concat(dir.blocks.map(r => r[4])))].sort(flSort);
+  for (const fl of floors) {
+    const O = old.blocks.filter(r => r[4] === fl).sort((a, b) => posNum(a[5]) - posNum(b[5]));
+    const N = dir.blocks.filter(r => r[4] === fl).sort((a, b) => posNum(a[5]) - posNum(b[5]));
+    if (!N.length) { O.forEach(o => ch.push({k: 'b', a: 'del', fl, pos: o[5], old: o[6], o, ok: false, why: 'этажа нет в новом КЖ'})); continue; }
+    if (!O.length) { N.forEach(n => ch.push(markDel({k: 'b', a: 'add', fl, pos: n[5], new: n[6], n, ok: true, newFloor: true}))); continue; }
+    const uo = new Set(), un = new Set(), pairs = [];
+    // 1) та же марка — пары по порядку расположения
+    const names = [...new Set(O.map(r => r[6]))];
+    for (const nm of names) {
+      const os = O.filter(r => r[6] === nm), ns = N.filter(r => r[6] === nm);
+      for (let i = 0; i < Math.min(os.length, ns.length); i++) { pairs.push([os[i], ns[i]]); uo.add(os[i]); un.add(ns[i]); }
+    }
+    // 2) оставшиеся — изменена марка: пара по ближайшему расположению
+    const ro = O.filter(r => !uo.has(r)), rn = N.filter(r => !un.has(r));
+    for (const o of ro) {
+      let best = null, bd = Infinity;
+      for (const n of rn) { if (un.has(n)) continue; const d = Math.abs(posNum(n[5]) - posNum(o[5])); if (d < bd) { bd = d; best = n; } }
+      if (best) { un.add(best); uo.add(o); const man = (o._ed || []).includes('name'); ch.push({k: 'b', a: 'mark', fl, pos: o[5], old: o[6], new: best[6], o, n: best, ok: !man, why: man ? 'наименование исправлено вручную' : ''}); }
+      else ch.push({k: 'b', a: 'del', fl, pos: o[5], old: o[6], o, ok: false});
+    }
+    rn.filter(n => !un.has(n)).forEach(n => ch.push(markDel({k: 'b', a: 'add', fl, pos: n[5], new: n[6], n, ok: true})));
+    // 3) комплектация: только если на этаже действительно другой набор ПНС/ВСП/НПК (иначе это лишь другая привязка в разборе)
+    const kitO = O.map(kitTokens).join('|').split('|').filter(Boolean).sort().join('|');
+    const kitN = N.map(kitTokens).join('|').split('|').filter(Boolean).sort().join('|');
+    for (const [o, n] of pairs) {
+      let diff = false;
+      if (kitO !== kitN) for (const [i, f, t] of KIT_F) {
+        if ((o[i] || '') === (n[i] || '')) continue;
+        diff = true;
+        const man = (o._ed || []).includes(f);
+        ch.push({k: 'b', a: 'kit', fl, pos: o[5], f, ft: t, name: o[6], old: o[i] || '', new: n[i] || '', o, n, ok: !man, why: man ? t + ' исправлено вручную' : ''});
+      }
+      if (!diff) sameB++;
+    }
+  }
+  // ---- доборные: по типу и этажу
+  const key = r => r[4] + '\u0001' + r[5];
+  const groups = [...new Set(old.items.map(key).concat(dir.items.map(key)))];
+  const ti = t => { const i = ITEM_TYPES.findIndex(([, n]) => n === t); return i < 0 ? 99 : i; };
+  groups.sort((a, b) => { const [ta, fa] = a.split('\u0001'), [tb, fb] = b.split('\u0001'); return ti(ta) - ti(tb) || flSort(fa, fb); });
+  for (const g of groups) {
+    const [type, fl] = g.split('\u0001');
+    const O = old.items.filter(r => key(r) === g), N = dir.items.filter(r => key(r) === g);
+    if (!N.length) { O.forEach(o => ch.push({k: 'i', a: 'del', type, fl, old: o[6], o, ok: false, why: 'нет в новом КЖ'})); continue; }
+    if (!O.length) { N.forEach(n => ch.push(markDel({k: 'i', a: 'add', type, fl, new: n[6], n, ok: true}))); continue; }
+    const uo = new Set(), rn = [];
+    for (const n of N) {
+      const o = O.find(r => !uo.has(r) && (r[6] === n[6] || (r._orig && r._orig === n[6])));
+      if (o) { uo.add(o); sameI++; } else rn.push(n);
+    }
+    const ro = O.filter(r => !uo.has(r));
+    for (let i = 0; i < Math.max(ro.length, rn.length); i++) {
+      const o = ro[i], n = rn[i];
+      if (o && n) { const man = (o._ed || []).includes('name'); ch.push({k: 'i', a: 'name', type, fl, old: o[6], new: n[6], o, n, ok: !man, why: man ? 'исправлено вручную' : ''}); }
+      else if (o) ch.push({k: 'i', a: 'del', type, fl, old: o[6], o, ok: false});
+      else ch.push(markDel({k: 'i', a: 'add', type, fl, new: n[6], n, ok: true}));
+    }
+  }
+  return {changes: ch, sameB, sameI};
+}
+
+/* Итоговые строки части секции: старые строки + принятые изменения */
+function mergeSection(old, dir, changes) {
+  const st = S.settings, c1 = toLatin(st.cipher1), c2 = toLatin(st.cipher2), sec = toLatin(st.section), proj = st.project || '';
+  const acc = changes.filter(c => c.ok);
+  const byO = new Map();
+  acc.forEach(c => { if (c.o) { if (!byO.has(c.o)) byO.set(c.o, []); byO.get(c.o).push(c); } });
+  const dropEdits = {};
+  const drop = (uid, f) => { if (!uid) return; (dropEdits[uid] ||= []).includes(f) || dropEdits[uid].push(f); };
+  let lostItemsExpected = 0;
+  const blocks = [];
+  for (const o of old.blocks) {
+    const cs = byO.get(o) || [];
+    const r = [proj, c1, c2, sec].concat(o.slice(4, 12));
+    if (cs.some(c => c.a === 'del')) { ['name', 'pns', 'vsp', 'npk'].forEach(f => drop(o[8], f)); continue; }
+    for (const c of cs) {
+      if (c.a === 'mark') { r[6] = c.new; r[7] = c.new ? c.new + '+' + r[8] : ''; drop(o[8], 'name'); }
+      if (c.a === 'kit') { const i = KIT_F.find(x => x[1] === c.f)[0]; r[i] = c.new; drop(o[8], c.f); }
+    }
+    blocks.push(r);
+  }
+  // новые блоки: на новом этаже — как в разборе; на этаже, который уже был, — следующими номерами после имеющихся
+  const next = {};
+  for (const c of acc.filter(c => c.k === 'b' && c.a === 'add')) {
+    const r = c.n.slice(0, 12);
+    if (!c.newFloor) {
+      const used = blocks.filter(b => b[4] === c.fl).map(b => posNum(b[5]));
+      const p = Math.max(next[c.fl] || 0, used.length ? Math.max(...used) : 0) + 1;
+      next[c.fl] = p;
+      r[5] = String(p).padStart(2, '0');
+      r[8] = [c1, c2, sec, c.fl, r[5]].join('.');
+      r[7] = r[6] ? r[6] + '+' + r[8] : '';
+      c.pos = r[5];
+    }
+    blocks.push(r);
+  }
+  const items = [];
+  for (const o of old.items) {
+    const cs = byO.get(o) || [];
+    const edited = (o._ed || []).includes('name') && o._orig;
+    if (cs.some(c => c.a === 'del')) { if (edited) lostItemsExpected++; continue; }
+    const nm = cs.find(c => c.a === 'name');
+    if (nm && edited) lostItemsExpected++;
+    // ручную правку доборного база восстановит сама по исходному наименованию
+    items.push([proj, c1, c2, sec, o[4], o[5], nm ? nm.new : edited ? o._orig : o[6]]);
+  }
+  acc.filter(c => c.k === 'i' && c.a === 'add').forEach(c => items.push(c.n.slice(0, 7)));
+  const restoredDels = acc.filter(c => c.delId).map(c => c.delId);
+  return {blocks, items, dropEdits, lostItemsExpected, restoredDels};
+}
+
+/* Окно версии КЖ: что выдано, памятка и (при повторной загрузке) список изменений с выбором */
+(function () {
+  const st = document.createElement('style');
+  st.textContent = `#kzhDlg{z-index:230 !important}
+#verDlg{position:fixed;inset:0;background:rgba(15,23,42,.35);display:none;align-items:center;justify-content:center;z-index:210;padding:16px}
+#verDlg.on{display:flex}
+#verDlg .box{background:#fff;border-radius:12px;max-width:760px;width:100%;max-height:92vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(15,23,42,.25)}
+#verDlg .hd{padding:18px 22px 6px}#verDlg .hd h3{margin:0 0 4px;font-size:17px}
+#verDlg .bd{padding:6px 22px;overflow:auto;flex:1}
+#verDlg .ft{display:flex;gap:8px;justify-content:flex-end;align-items:center;padding:12px 22px 16px;border-top:1px solid var(--line2,#eceeeb)}
+#verDlg label.fld{background:none;padding:0;border:0;display:block;font-size:13px;color:var(--muted,#68716d);margin:8px 0 3px}
+#verDlg input.vi,#verDlg textarea.vi{width:100%;box-sizing:border-box;border:1px solid var(--line,#d9ddd9);border-radius:8px;padding:7px 10px;font:inherit}
+#verDlg textarea.vi{min-height:54px;resize:vertical}
+#verDlg .sum{background:var(--ok-weak,#e3f1e8);border-radius:8px;padding:8px 12px;margin:12px 0 6px;font-size:13.5px;line-height:1.45}
+#verDlg .chh{display:flex;align-items:center;gap:8px;margin:12px 0 4px}#verDlg .chh b{font-size:14px}
+#verDlg .grp{font-size:12.5px;font-weight:600;color:var(--muted,#68716d);margin:10px 0 2px;text-transform:none}
+#verDlg .ch{display:flex;gap:8px;align-items:flex-start;padding:3px 4px;border-radius:6px;font-size:13.5px;line-height:1.4}
+#verDlg .ch:hover{background:#f6f8f7}#verDlg .ch input{margin-top:3px}
+#verDlg .ch .mono{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+#verDlg .tag{display:inline-block;font-size:11.5px;padding:0 6px;border-radius:8px;margin-right:4px}
+#verDlg .t-add{background:#e3f1e8;color:#2e7d4f}#verDlg .t-del{background:#fde8e8;color:#b42318}#verDlg .t-mark,#verDlg .t-name,#verDlg .t-kit{background:#fbf0dd;color:#a66300}
+#verDlg .why{color:var(--warn,#a66300);font-size:12px}
+#verDlg .hint{font-size:12.5px;color:var(--muted,#68716d);margin:6px 0}
+#verDlg .vlist .v{border:1px solid var(--line2,#eceeeb);border-radius:8px;padding:8px 12px;margin:8px 0}
+#verDlg .vlist .v h4{margin:0;font-size:14px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+#verDlg .vlist .v .meta{font-size:12.5px;color:var(--muted,#68716d)}
+#verDlg .vlist details{margin-top:4px;font-size:13px}#verDlg .vlist details li{margin:1px 0}
+#verDlg .vlist .no{color:var(--muted,#68716d);text-decoration:line-through}`;
+  document.head.appendChild(st);
+  const d = document.createElement('div');
+  d.id = 'verDlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
+  d.innerHTML = '<div class="box"><div class="hd"></div><div class="bd"></div><div class="ft"></div></div>';
+  document.body.appendChild(d);
+})();
+
+const CH_TAG = {add: ['t-add', 'добавлен'], del: ['t-del', 'удалён'], mark: ['t-mark', 'марка'], kit: ['t-kit', 'комплектация'], name: ['t-name', 'изменено']};
+function changeText(c) {
+  const m = s => `<span class="mono">${esc(s || '—')}</span>`;
+  const where = c.k === 'b' ? `${esc(c.fl)} эт., поз. ${esc(c.pos || '')}` : `${esc(c.fl)} эт.`;
+  const tag = CH_TAG[c.a] || ['', c.a];
+  const what = c.a === 'add' ? m(c.new) : c.a === 'del' ? m(c.old)
+    : c.a === 'kit' ? `${m(c.name)}: ${esc(c.ft)} ${m(c.old)} → ${m(c.new)}` : `${m(c.old)} → ${m(c.new)}`;
+  return `<span class="tag ${tag[0]}">${c.k === 'i' && c.a === 'del' ? 'удалено' : c.k === 'i' && c.a === 'add' ? 'добавлено' : tag[1]}</span>${where}: ${what}`;
+}
+const changeGroup = c => c.k === 'b' ? `Блоки — ${c.fl === '00' ? 'этаж 00 (ниже 00)' : c.fl + ' этаж'}` : `${c.type} — ${c.fl === 'кровля' ? 'кровля' : c.fl + ' этаж'}`;
+
+function versionDialog(o) {
+  // o: {title, sub, last, diff (или null), issued, note}
+  return new Promise(res => {
+    const d = $('#verDlg');
+    const ch = o.diff ? o.diff.changes : [];
+    d.querySelector('.hd').innerHTML = `<h3>${esc(o.title)}</h3><div class="small muted">${o.sub || ''}</div>`;
+    let h = `<label class="fld">Что выдано в этой версии КЖ</label><input class="vi" data-v="issued" placeholder="например: ОБ и СОБ · плиты · всё, кроме парапетов" value="${esc(o.issued || '')}">
+      <label class="fld">Памятка (необязательно)</label><textarea class="vi" data-v="note" placeholder="например: выдали без плит, плиты обещали к 18.12">${esc(o.note || '')}</textarea>`;
+    if (o.diff) {
+      h += `<div class="sum">Без изменений: <b>${o.diff.sameB}</b> блоков и <b>${o.diff.sameI}</b> доборных — останутся как есть: расположение, ПНС/ВСП/НПК и ручные правки сохраняются.</div>`;
+      if (!ch.length) h += `<p class="hint">Отличий от прошлой загрузки нет.</p>`;
+      else {
+        h += `<div class="chh"><b>Изменения в новом КЖ: ${ch.length}</b><button class="btn small" data-all="1">Принять все</button><button class="btn small" data-all="0">Снять все</button></div>
+          <p class="hint">Отмеченное применится, неотмеченное останется как было. Удаления и правки поверх ручных исправлений по умолчанию не отмечены. Новые блоки на уже загруженном этаже получают следующие номера расположения.</p>`;
+        let g = null;
+        ch.forEach((c, i) => {
+          const gg = changeGroup(c);
+          if (gg !== g) { g = gg; h += `<div class="grp">${esc(g)}</div>`; }
+          h += `<label class="ch"><input type="checkbox" data-i="${i}"${c.ok ? ' checked' : ''}><span>${changeText(c)}${c.why ? ` <span class="why">— ${esc(c.why)}</span>` : ''}</span></label>`;
+        });
+      }
+    }
+    d.querySelector('.bd').innerHTML = h;
+    d.querySelector('.ft').innerHTML = (o.diff ? `<button class="btn" data-act="replace" title="Как раньше: справочник части секции полностью заменяется новым разбором; ручные правки переносятся только по совпадающему уникальному номеру" style="margin-right:auto">Заменить всё новым разбором</button>` : '') +
+      `<button class="btn" data-act="cancel">Отмена</button><button class="btn primary" data-act="save">Сохранить версию</button>`;
+    const val = k => d.querySelector(`[data-v="${k}"]`).value.trim();
+    const done = v => { d.classList.remove('on'); d.onclick = null; document.removeEventListener('keydown', key, true); res(v); };
+    const key = e => { if (e.key === 'Escape') { e.preventDefault(); done(null); } };
+    d.onclick = e => {
+      const all = e.target.closest('[data-all]');
+      if (all) { d.querySelectorAll('input[data-i]').forEach(x => { x.checked = all.dataset.all === '1'; }); return; }
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      if (b.dataset.act === 'cancel') return done(null);
+      d.querySelectorAll('input[data-i]').forEach(x => { ch[+x.dataset.i].ok = x.checked; });
+      done({mode: b.dataset.act === 'replace' ? 'replace' : (o.diff ? 'merge' : 'first'), issued: val('issued'), note: val('note')});
+    };
+    document.addEventListener('keydown', key, true);
+    d.classList.add('on');
+    setTimeout(() => d.querySelector('[data-v="issued"]').focus(), 30);
+  });
+}
+
+/* Изменения для журнала версии (без ссылок на строки) */
+const changesForLog = ch => ch.slice(0, 3000).map(c => {
+  const r = {k: c.k, a: c.a, fl: c.fl, ok: !!c.ok};
+  if (c.pos) r.pos = c.pos; if (c.type) r.type = c.type; if (c.f) r.f = c.ft; if (c.name) r.name = c.name;
+  if (c.old !== undefined) r.old = c.old; if (c.new !== undefined) r.new = c.new;
+  return r;
+});
+
+/* Список версий секции */
+async function showVersions() {
+  const p = APP.data && APP.data.project, sec = APP.section;
+  if (!p || !sec) return;
+  busy(true, 'Загружаю версии КЖ…', .4);
+  let list;
+  try { list = await gas('getVersions', p.key, sec); } catch (e) { busy(false); await tellUser(errText(e)); return; }
+  busy(false);
+  const d = $('#verDlg'), ed = canEdit();
+  const partName = {under: 'ниже 00', above: 'выше 00', all: 'вся секция'};
+  const modeName = {first: 'первая загрузка', merge: 'догрузка с сохранением', replace: 'полная замена', before: ''};
+  const render = () => {
+    d.querySelector('.hd').innerHTML = `<h3>Версии КЖ — секция ${esc(sec)}</h3><div class="small muted">${esc(p.name)} · шифр ${esc(p.key)}</div>`;
+    let h = '<div class="vlist">';
+    if (!list.length) h += '<p class="hint">Версий пока нет. Они появятся со следующей загрузки альбома этой секции.</p>';
+    for (const v of list) {
+      const ch = Array.isArray(v.changes) ? v.changes : [];
+      const acc = ch.filter(c => c.ok), cnt = a => acc.filter(c => c.a === a).length;
+      const parts = [['add', 'добавлено'], ['del', 'удалено'], ['mark', 'изменена марка'], ['name', 'изменено доборных'], ['kit', 'комплектация']].filter(([a]) => cnt(a)).map(([a, t]) => `${t}: ${cnt(a)}`);
+      h += `<div class="v"><h4>Версия ${v.n} <span class="meta">${esc(fmtAt(v.at))}${v.who ? ' · ' + esc(v.who) : ''}${partName[v.part] && v.part !== 'all' ? ' · ' + partName[v.part] : ''}${modeName[v.mode] ? ' · ' + modeName[v.mode] : ''}</span>
+        ${ed ? `<button class="btn small" data-vedit="${v.id}" style="margin-left:auto">✎</button>` : ''}</h4>
+        <div><b>Выдано:</b> ${v.issued ? esc(v.issued) : '<span class="muted">не указано</span>'}</div>
+        ${v.note ? `<div><b>Памятка:</b> ${esc(v.note)}</div>` : ''}
+        <div class="meta">Альбом «${esc(v.album || '—')}» · блоков ${v.blocks}, доборных ${v.items}${v.mode === 'merge' || v.mode === 'replace' ? ' · ' + (parts.length ? parts.join(', ') : 'изменений нет') : ''}</div>
+        ${ch.length ? `<details><summary>Изменения (${ch.length}${ch.length !== acc.length ? `, принято ${acc.length}` : ''})</summary><ul>${ch.map(c => `<li class="${c.ok ? '' : 'no'}">${changeText({...c, ft: c.f})}${c.ok ? '' : ' (не принято)'}</li>`).join('')}</ul></details>` : ''}
+      </div>`;
+    }
+    h += '</div>';
+    d.querySelector('.bd').innerHTML = h;
+    d.querySelector('.ft').innerHTML = '<button class="btn primary" data-act="close">Закрыть</button>';
+  };
+  render();
+  const close = () => { d.classList.remove('on'); d.onclick = null; document.removeEventListener('keydown', key, true); };
+  const key = e => { if (e.key === 'Escape' && !$('#kzhDlg').classList.contains('on')) { e.preventDefault(); close(); } };
+  d.onclick = async e => {
+    if (e.target.closest('[data-act="close"]')) return close();
+    const b = e.target.closest('[data-vedit]'); if (!b) return;
+    const v = list.find(x => String(x.id) === b.dataset.vedit); if (!v) return;
+    const issued = await promptUser(`Версия ${v.n}: что выдано`, v.issued); if (issued === null) return;
+    const note = await promptUser(`Версия ${v.n}: памятка`, v.note); if (note === null) return;
+    try { await gas('versionNote', v.id, issued, note); v.issued = issued; v.note = note; render(); }
+    catch (err) { await tellUser('Не удалось сохранить: ' + errText(err)); }
+  };
+  document.addEventListener('keydown', key, true);
+  d.classList.add('on');
+}
+
 async function saveToDirectory() {
   if (!S.pages.length) return;
   const st = S.settings;
@@ -2968,12 +3269,45 @@ async function saveToDirectory() {
   if (diffs.length) msg += `\n\nРасхождения со спецификацией (в справочник не добавляются, только к сведению):\n${listLines(diffs, 10)}`;
   const fdiffs = floorDiffLines();
   if (fdiffs.length) msg += `\n\nПо этажам (спецификация по отметкам ↔ план этажа):\n${listLines(fdiffs, 10)}`;
-  if (info.blocks || info.items) msg += `\n\nВ секции ${st.section} эта часть уже есть (альбом «${info.album}», ${fmtAt(info.at)}: ${info.blocks} блоков, ${info.items} изделий). Её строки будут заменены${part === 'all' ? '' : ', другая часть секции не изменится'}.`;
-  if ((info.editedBlocks && info.editedBlocks.length) || info.editedItems) {
-    const eb = info.editedBlocks || [];
-    msg += `\n\nРучные правки в этой части: блоков — ${eb.length}, доборных — ${info.editedItems || 0}. Они сохранятся: у блока — если в новом разборе есть тот же уникальный номер, у доборного — то же исходное наименование на том же этаже.` + (eb.length ? '\n' + listLines(eb.map(b => `${b.floor} эт., поз. ${b.pos}: ${b.name || '(без наименования)'}`), 10) : '');
-  }
+  const existing = !!(info.blocks || info.items);
+  if (existing) msg += `\n\nВ секции ${st.section} эта часть уже есть (альбом «${info.album}», ${fmtAt(info.at)}: ${info.blocks} блоков, ${info.items} изделий). Дальше покажу, чем новый КЖ отличается от загруженного: то, что не изменилось, останется как есть (расположение, ПНС/ВСП, ручные правки), добавятся новые позиции и принятые изменения.${part === 'all' ? '' : ' Другая часть секции не изменится.'}`;
   if (!await askUser(msg)) return;
+  // версия КЖ (3.4): сравнение с тем, что уже в справочнике
+  const secL = toLatin(st.section);
+  let versions, old = null, diff = null;
+  busy(true, 'Сравниваю с прошлой загрузкой…', .3);
+  try {
+    versions = await gas('getVersions', key, secL);
+    if (existing) { old = await gas('getSectionRows', key, secL, part); diff = diffSection(old, dir); }
+  } catch (e) { busy(false); await tellUser(errText(e)); return; }
+  busy(false);
+  const last = versions[0], vn = (last ? last.n : existing ? 1 : 0) + 1;
+  const vd = await versionDialog({
+    title: `Версия ${vn} КЖ — секция ${st.section}`,
+    sub: esc(`${st.project} · ${partName}`) + (last ? ` · прошлая: версия ${last.n} от ${esc(fmtAt(last.at))}${last.issued ? ' — ' + esc(last.issued) : ''}` : existing ? ` · прошлая загрузка: альбом «${esc(info.album)}», ${esc(fmtAt(info.at))}` : ' · первая загрузка секции'),
+    diff
+  });
+  if (!vd) return;
+  let rows = dir, dropEdits = null, lostExp = 0, restoredDels = null;
+  if (vd.mode === 'replace') {
+    const eb = info.editedBlocks || [];
+    let m = `Заменить часть секции полностью новым разбором?\nРасположение блоков и привязка ПНС/ВСП возьмутся из нового разбора, как раньше.`;
+    if (eb.length || info.editedItems) m += `\n\nРучные правки: блоков — ${eb.length}, доборных — ${info.editedItems || 0}. Сохранятся только у блоков с тем же уникальным номером и у доборных с тем же исходным наименованием на том же этаже.` + (eb.length ? '\n' + listLines(eb.map(b => `${b.floor} эт., поз. ${b.pos}: ${b.name || '(без наименования)'}`), 10) : '');
+    // удалённые вручную позиции не возвращаем и при полной замене
+    const md = ((old && old.dels) || []).map(d => ({...d}));
+    const skip = (k, fl, nm, tp) => { const d = md.find(x => !x.used && x.kind === k && x.floor === fl && (k === 'b' ? x.name === nm : x.type === tp && (x.orig === nm || x.name === nm))); if (d) d.used = true; return !!d; };
+    const rb = dir.blocks.filter(r => !skip('b', r[4], r[6])), ri = dir.items.filter(r => !skip('i', r[5], r[6], r[4]));
+    const nSkip = dir.blocks.length - rb.length + dir.items.length - ri.length;
+    if (nSkip) m += `\n\nУдалённые вручную позиции (${nSkip}) не вернутся.`;
+    if (!await askUser(m)) return;
+    rows = {blocks: rb, items: ri};
+  } else if (vd.mode === 'merge') {
+    const mg = mergeSection(old, dir, diff.changes);
+    rows = mg; dropEdits = mg.dropEdits; lostExp = mg.lostItemsExpected; restoredDels = mg.restoredDels.length ? mg.restoredDels : null;
+    const seen = new Set(), dup = mg.blocks.filter(r => seen.has(r[8]) || !seen.add(r[8])).map(r => r[8]);
+    if (dup.length) { await tellUser(`Сохранение остановлено: после объединения повторяется уникальный номер (${dup.length}).\n${listLines(dup)}`); return; }
+  }
+  const verLog = {issued: vd.issued, note: vd.note, mode: vd.mode, changes: diff && vd.mode === 'merge' ? changesForLog(diff.changes) : []};
   let who = '';
   try { who = localStorage.getItem('kzh2.who') || ''; } catch (e) { /* нет хранилища */ }
   if (!who) {
@@ -2984,13 +3318,16 @@ async function saveToDirectory() {
   busy(true, 'Сохраняю в справочник…', .6);
   let res;
   try {
-    res = await gas('saveAlbum', {project: st.project, c1: toLatin(st.cipher1), c2: toLatin(st.cipher2), section: toLatin(st.section), album: S.album, who, part, blocks: dir.blocks, items: dir.items});
+    res = await gas('saveAlbum', {project: st.project, c1: toLatin(st.cipher1), c2: toLatin(st.cipher2), section: toLatin(st.section), album: S.album, who, part, blocks: rows.blocks, items: rows.items, version: verLog, dropEdits, restoredDels});
   } catch (e) { busy(false); await tellUser('Не удалось сохранить: ' + errText(e)); return; }
   busy(false);
   APP.loaded = false;
   try { APP.projects = await gas('getProjects'); APP.loaded = true; } catch (e) { /* обновится на главной */ }
+  res.lostItems = Math.max(0, (res.lostItems || 0) - lostExp);
   const keptMsg = (res.keptBlocks || res.lostBlocks || res.keptItems || res.lostItems) ? `\n\nРучные правки: сохранено у ${res.keptBlocks || 0} блоков и ${res.keptItems || 0} доборных` + ((res.lostBlocks || res.lostItems) ? `; не найдено в новом разборе (правки не перенесены): блоков — ${res.lostBlocks || 0}, доборных — ${res.lostItems || 0}. Они остаются в журнале правок.` : '.') : '';
-  if (await askUser(`Сохранено: секция ${res.section} проекта «${res.name}» (${partName}) — ${res.blocks} блоков, ${res.items} доборных изделий.${keptMsg}\n\nОткрыть справочник этой секции?`)) openProject(res.key, res.section);
+  const accN = diff && vd.mode === 'merge' ? diff.changes.filter(c => c.ok).length : 0;
+  const verMsg = res.version ? `\nВерсия КЖ ${res.version}${vd.issued ? ' — ' + vd.issued : ''}${vd.mode === 'merge' ? `: без изменений ${diff.sameB} блоков и ${diff.sameI} доборных, принято изменений — ${accN} из ${diff.changes.length}` : ''}.` : '';
+  if (await askUser(`Сохранено: секция ${res.section} проекта «${res.name}» (${partName}) — ${res.blocks} блоков, ${res.items} доборных изделий.${verMsg}${keptMsg}\n\nОткрыть справочник этой секции?`)) openProject(res.key, res.section);
 }
 $('#saveBtn').onclick = saveToDirectory;
 
