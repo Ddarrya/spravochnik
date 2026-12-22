@@ -433,7 +433,9 @@
           const k = P.parseKitPage(items);
           if (!k) continue;
           let marks = k.blocks;
-          if (!marks.length) marks = (f.name.match(/(?<![A-Z])(?:(?:BKU|BU|BT|BK|BC|PMK|OBC)\d{2}[\w.-]*|TK-[\w.-]+)/gi) || []).map(m => markLat(m).toUpperCase());
+          // марка в строке «Блок» не прочиталась целиком (в 87A в тексте только «BU») — берём из имени файла
+          if (!marks.some(m => P.blockKey(m))) marks = (f.name.replace(/\.pdf$/i, '').match(/(?<![A-Z])(?:(?:BKU|BU|BT|BK|BC|PMK|OBC)\d{2}[\w.-]*|TK-[\w.-]+)/gi) || []).map(m => markLat(m).toUpperCase());
+          if (marks.length && !k.blocks.some(m => P.blockKey(m))) r.warn.push(`лист ${pn}: марка блока взята из имени файла (${marks.join(', ')}) — на листе она не читается`);
           const cores = [...new Set(marks.map(m => (P.blockKey(m) || {}).core).filter(Boolean))];
           if (!cores.length) { r.warn.push(`лист ${pn}: не удалось определить марку блока`); continue; }
           if (cores.length > 1) r.warn.push(`лист ${pn}: на листе несколько марок (${cores.join(', ')}) — комплектация записана каждой`);
