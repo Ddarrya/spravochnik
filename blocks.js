@@ -18,7 +18,8 @@
   /* Марка → ключ комплектации.
      1702-6BT58-1.01L-2 → 58-1.01L; 1702-6BK58-1.01L-2(U) → 58-1.01L, вариант U; СОБ — марка целиком: BU69.20-O.L.K-81A. */
   function blockKey(name) {
-    let s = markLat(name).replace(/\s+/g, '').toUpperCase();
+    // «BU69.29-O.L.S.-84A» (лишняя точка на листе) = BU69.29-O.L.S-84A
+    let s = markLat(name).replace(/\s+/g, '').toUpperCase().replace(/\.+-/g, '-');
     const u = /\(U\)$/.test(s) || /^(?:\d+-\d*)?BKU\d/.test(s);
     s = s.replace(/\(U\)$/, '').replace(/\([^)]*\)/g, '');
     const m = s.match(BLOCK_TYPE);
@@ -448,7 +449,7 @@
         }
         if (!k.items.length) h += `<tr><td colspan="5" class="muted">Позиции не распознаны.</td></tr>`;
         h += '</tbody></table>';
-        if (old && sig(old.items) !== sig(k.items)) h += `<div class="small muted">Было: ${esc(kitStr(old.items.filter(x => x.kind === 'a')))}</div>`;
+        if (old && sig(old.items) !== sig(k.items)) h += `<div class="small muted">Было: ${esc(kitStr(old.items.filter(x => x.kind === 'a')) || 'только детали, без сборочных единиц')}</div>`;
       }
       if (notes.length) h += `<div class="wn">${notes.map(esc).join('<br>')}</div>`;
       dlg.querySelector('.bd').innerHTML = h;
