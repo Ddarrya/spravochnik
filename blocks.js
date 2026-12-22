@@ -61,8 +61,10 @@
     if (hi < 0) return null;
     const head = L[hi].items.filter(i => Math.abs((i.x0 + i.x1) / 2 - tx) < Math.max(400, title.fs * 60));
     const pad = L[hi].fs * 1.5;
-    const xa = Math.min(...head.map(i => i.x0)) - pad, xb = Math.max(...head.map(i => i.x1)) + pad * 4;
-    const posX = (head.find(i => /Поз/.test(i.str)) || head[0]).x1 + pad * .5;
+    const posH = head.find(i => /Поз/.test(i.str)) || head[0];
+    // таблица начинается со столбца «Поз.»: размеры чертежа левее (2200, 780…) в строки не попадают
+    const xa = Math.max(Math.min(...head.map(i => i.x0)), posH.x0) - pad, xb = Math.max(...head.map(i => i.x1)) + pad * 4;
+    const posX = posH.x1 + pad * .5;
     const res = {blocks: [], items: [], warn: []};
     let sect = 'a', lastY = L[hi].y, started = false;
     for (let i = hi + 1; i < L.length; i++) {
