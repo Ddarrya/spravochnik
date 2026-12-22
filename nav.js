@@ -131,7 +131,7 @@
       const pc = Math.round(s.kit * 100 / s.total);
       const el = document.createElement('span'); el.className = 'nv-bar';
       el.innerHTML = `<span class="nv-track"><i class="kit" style="width:${pc}%"></i></span><span class="nv-cap${s.kit ? '' : ' none'}">${s.kit ? `Файлы блоков: ${pc}% (${s.kit} из ${s.total})` : 'Файлы блоков не загружены'}</span>`;
-      el.title = 'Сколько блоков проекта (ОБ, СОБ, СБ, OBC) уже имеют комплектацию из файла блока';
+      el.title = 'Сколько блоков проекта (ОБ, СОБ, СБ) уже имеют комплектацию из файла блока';
       c.insertBefore(el, foot);
     });
   }
@@ -245,7 +245,7 @@
     const n = st => onFl.filter(b => st === 'sob' ? kindOf(b) === 'sob' : stOf(b).st === st).length;
     const i = fls.indexOf(N.floor), up = fls[i - 1], down = fls[i + 1];
     h += `<div class="nv-bar2"><h2>${N.floor === '00' ? 'Ниже 00' : 'Этаж ' + esc(N.floor)}</h2>
-      ${[['all', `Все ${onFl.length}`], ['sob', `СОБ / СБ / OBC ${n('sob')}`], ['diff', `Расхождения ${n('diff')}`], ['nofile', `Нет файла ${n('nofile')}`]]
+      ${[['all', `Все ${onFl.length}`], ['sob', `СОБ / СБ ${n('sob')}`], ['diff', `Расхождения ${n('diff')}`], ['nofile', `Нет файла ${n('nofile')}`]]
         .map(([f, t]) => `<button class="btn small${N.filter === f ? ' primary' : ''}" data-flt="${f}">${t}</button>`).join('')}
       <span style="flex:1"></span>
       ${down ? `<button class="btn small" data-fl="${esc(down)}">◀ ${down === '00' ? 'Ниже 00' : 'Этаж ' + esc(down)}</button>` : ''}
@@ -267,8 +267,8 @@
       <span class="t1"><span>поз. ${esc(b.pos || '—')}${b.ed.length ? ' <span class="ed" title="Исправлено вручную">✎</span>' : ''}</span><i class="nv-dot ${s}"></i></span>
       <span class="t2">${esc(shortName(b.name))}</span><span class="t3">${esc(sub)}</span></button>`;
   }
-  const legend = () => `<div class="nv-leg"><span><i class="nv-sw"></i>ОБ</span><span><i class="nv-sw sob"></i>СОБ / СБ / OBC</span><span><i class="nv-sw u"></i>вариант U</span><span><i class="nv-sw other"></i>марка не распознана</span>
-    <span><i class="nv-dot ok"></i>сверено</span><span><i class="nv-dot diff"></i>расхождение</span><span><i class="nv-dot nofile"></i>нет файла блока</span><span><i class="nv-dot sob"></i>СОБ / СБ / OBC: из файла</span></div>`;
+  const legend = () => `<div class="nv-leg"><span><i class="nv-sw"></i>ОБ</span><span><i class="nv-sw sob"></i>СОБ / СБ</span><span><i class="nv-sw u"></i>вариант U</span><span><i class="nv-sw other"></i>марка не распознана</span>
+    <span><i class="nv-dot ok"></i>сверено</span><span><i class="nv-dot diff"></i>расхождение</span><span><i class="nv-dot nofile"></i>нет файла блока</span><span><i class="nv-dot sob"></i>СОБ / СБ: из файла</span></div>`;
 
   /* то, что берётся из файла блока: строки сверки и комплектация */
   const fams = [['pns', 'ПНС'], ['vsp', 'ВСП'], ['npk', 'НПК']];
