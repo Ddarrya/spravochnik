@@ -14,20 +14,20 @@
   // марки на чертежах набраны вперемешку латиницей и похожими русскими буквами (BТ58, ВК58, PVT-02В)
   const markLat = s => String(s || '').replace(/[АВЕКМНОРСТХУ]/g, c => CYR_LOOK[c]).replace(/[а-яё]/gi, c => LAT(c));
   const BLOCK_TYPE = /(?<![A-Z])(BKU|BU|BT|BK|BC|PMK)(\d{2}.*)$/;
-  // марка целиком, комплектация только из файла блока: СОБ (O.L.S, O.L.K, O.L.H), СБ (кровельные L.S, L.K и техкоридоры TK), OBC (ниже нуля)
-  const isSob = m => /O\.L\.[A-Z]|(^|-)L\.[KS]-/.test(m);
-  const TYPE_NAME = {ob: 'ОБ', sob: 'СОБ', sb: 'СБ', obc: 'OBC'};
+  // марка целиком, комплектация только из файла блока: СОБ (O.L.S, O.L.K, O.L.H и OBC ниже нуля), СБ (L.S, L.K, L.H и техкоридоры TK)
+  const isSob = m => /O\.L\.[A-Z]|(^|-)L\.[KSH]-/.test(m);
+  const TYPE_NAME = {ob: 'ОБ', sob: 'СОБ', sb: 'СБ'};
   /* Марка → ключ комплектации.
      1702-6BT58-1.01L-2 → 58-1.01L; 1702-6BK58-1.01L-2(U) → 58-1.01L, вариант U; СОБ — марка целиком: BU69.20-O.L.K-81A;
-     СБ: BK54.27-L.S-06B, 69.29.TK-L.S-67A → TK-LS-67A; OBC: 1702-OBC59.25-3.C-04A → OBC59.25-3C-04A.
-     t — тип: ob, sob, sb, obc. sob: true — комплектация из файла без сверки с КЖ2 (СОБ, СБ, OBC). */
+     СБ: BK54.27-L.S-06B, BT69.29-L.H-25B, 69.29.TK-L.S-67A → TK-LS-67A; СОБ ниже нуля: 1702-OBC59.25-3.C-04A → OBC59.25-3C-04A.
+     t — тип: ob, sob, sb. sob: true — комплектация из файла без сверки с КЖ2 (СОБ, СБ). */
   function blockKey(name) {
     // «BU69.29-O.L.S.-84A» (лишняя точка на листе) = BU69.29-O.L.S-84A
     let s = markLat(name).replace(/\s+/g, '').toUpperCase().replace(/\.+-/g, '-');
     const u = /\(U\)$/.test(s) || /^(?:\d+-\d*)?BKU\d/.test(s);
     s = s.replace(/\(U\)$/, '').replace(/\([^)]*\)/g, '');
     const o = s.match(/(?<![A-Z])OBC(\d{2}.*)$/);
-    if (o) return {core: 'OBC' + o[1].replace(/-(\d)\.([A-Z])-/g, '-$1$2-'), sob: true, u: false, t: 'obc'};
+    if (o) return {core: 'OBC' + o[1].replace(/-(\d)\.([A-Z])-/g, '-$1$2-'), sob: true, u: false, t: 'sob'};
     const tk = s.match(/(?<![A-Z])TK-(.+)$/);
     if (tk) return {core: 'TK-' + tk[1].replace(/^([A-Z])\.([A-Z])-/, '$1$2-'), sob: true, u: false, t: 'sb'};
     const m = s.match(BLOCK_TYPE);
@@ -225,7 +225,7 @@
   // кнопка на странице проекта
   const pb = document.createElement('button');
   pb.className = 'btn'; pb.id = 'pBlk'; pb.textContent = '🧩 Блоки (расшивка)';
-  pb.title = 'Комплектация блоков из их PDF: сверка с КЖ2 и комплектация СОБ, СБ, OBC';
+  pb.title = 'Комплектация блоков из их PDF: сверка с КЖ2 и комплектация СОБ и СБ';
   el('pXlsx').parentNode.insertBefore(pb, el('pXlsx'));
   pb.onclick = async () => { if (typeof confirmLeaveEdit === 'function' && !await confirmLeaveEdit()) return; openBlk(APP.cur, APP.section); };
 
@@ -364,9 +364,9 @@
     const skipped = inSec.filter(b => !b.k).length;
     if (skipped) h += `<p class="small muted">Марка не распознана, не сверяются: ${skipped} строк.</p>`;
 
-    // 3. СОБ, СБ, OBC
-    h += `<h2>3. Комплектация СОБ, СБ, OBC <span class="sub">секция ${esc(B.sec || '—')}; в КЖ2 её нет, берётся из файла блока</span></h2>`;
-    if (!sob.length) h += `<div class="empty">В секции нет СОБ, СБ и OBC.</div>`;
+    // 3. СОБ и СБ
+    h += `<h2>3. Комплектация СОБ и СБ <span class="sub">секция ${esc(B.sec || '—')}; в КЖ2 её нет, берётся из файла блока</span></h2>`;
+    if (!sob.length) h += `<div class="empty">В секции нет СОБ и СБ.</div>`;
     else {
       h += `<table class="grid"><thead><tr><th class="num">Этаж</th><th class="num">Поз.</th><th>Наименование блока</th><th>Тип</th><th>Комплектация</th><th>Детали</th><th>Источник</th></tr></thead><tbody>`;
       for (const b of sob) {
