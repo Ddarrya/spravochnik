@@ -49,6 +49,8 @@
   const POS = /^(["“”«»']*\s*U\s*["“”«»']*|\d+(?:\.\d+)*|[A-Z]{1,3}-\d+)$/;
   const MARK = /^[A-Z]{1,4}-\d[\w.-]*$/;
   /* Разбор одного листа. Возвращает null, если на листе нет «Спецификации комплектации блока». */
+  // в части PDF марка разбита пробелами: «PS- 12.2 A», «PL-29.13-01 B» → PS-12.2A, PL-29.13-01B
+  const joinMark = t => t.replace(/\b([A-Z]{1,4})-\s+(?=\d)/g, '$1-').replace(/\b([A-Z]{1,4}-\d[\w.-]*\d)\s([A-Z])(?=\s|$)/g, '$1$2');
   function parseKitPage(items) {
     const L = lines(items);
     const ti = L.findIndex(l => /Спецификация\s*комплектации/i.test(lineText(l.items, l.fs)));
@@ -96,12 +98,13 @@
       // обозначение (0722-STO.MDX-PN, ГОСТ …) и скобки не нужны: остаётся наименование, марка, количество
       const clean = markLat(body).replace(/\b\d{3,4}-[A-Z]+\.[\w.-]+/g, ' ').replace(/(РК\s*)?(ГОСТ|СП|СТ)\s*(РК\s*)?[\d\w.\-:\\/*]+/g, ' ')
         .replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
-      const words = clean.split(' ');
+      // в части PDF марка разбита пробелами: «PS- 12.2 A», «PL-29.13-01 B» → PS-12.2A, PL-29.13-01B
+      const words = joinMark(clean).split(' ');
       const mi = words.findIndex(w => MARK.test(w));
       if (mi < 0) continue; // без марки (перегородка 25 и т. п.)
       const m = words[mi];
       const q = words.slice(mi + 1).find(w => /^\d+$/.test(w));
-      const name = body.replace(/\s+[\d.,]+(\s+[\d.,]+)*(\s+\S{1,2})?$/, '').replace(/^\S*-STO\.\S+\s+/, '').trim();
+      const name = joinMark(body.replace(/[\x00-\x1f]/g, '')).replace(/\s+[\d.,]+(\s+[\d.,]+)*(\s+\S{1,2})?$/, '').replace(/^\S*-STO\.\S+\s+/, '').trim();
       res.items.push({m, name, qty: q ? +q : 1, kind: sect === 'd' ? 'd' : 'a', u});
     }
     if (!res.blocks.length) res.warn.push('Не найдена строка «Блок …» в спецификации.');
