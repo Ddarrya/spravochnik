@@ -13,19 +13,28 @@
   const CYR_LOOK = {'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X', 'У': 'Y'};
   // марки на чертежах набраны вперемешку латиницей и похожими русскими буквами (BТ58, ВК58, PVT-02В)
   const markLat = s => String(s || '').replace(/[АВЕКМНОРСТХУ]/g, c => CYR_LOOK[c]).replace(/[а-яё]/gi, c => LAT(c));
-  const BLOCK_TYPE = /(?<![A-Z])(BKU|BU|BT|BK|BC|PMK)(\d{2}.*)$/; // OBC (подземные) и TK — не сверяются
+  const BLOCK_TYPE = /(?<![A-Z])(BKU|BU|BT|BK|BC|PMK)(\d{2}.*)$/;
+  // марка целиком, комплектация только из файла блока: СОБ (O.L.S, O.L.K, O.L.H), СБ (кровельные L.S, L.K и техкоридоры TK), OBC (ниже нуля)
   const isSob = m => /O\.L\.[A-Z]|(^|-)L\.[KS]-/.test(m);
+  const TYPE_NAME = {ob: 'ОБ', sob: 'СОБ', sb: 'СБ', obc: 'OBC'};
   /* Марка → ключ комплектации.
-     1702-6BT58-1.01L-2 → 58-1.01L; 1702-6BK58-1.01L-2(U) → 58-1.01L, вариант U; СОБ — марка целиком: BU69.20-O.L.K-81A. */
+     1702-6BT58-1.01L-2 → 58-1.01L; 1702-6BK58-1.01L-2(U) → 58-1.01L, вариант U; СОБ — марка целиком: BU69.20-O.L.K-81A;
+     СБ: BK54.27-L.S-06B, 69.29.TK-L.S-67A → TK-LS-67A; OBC: 1702-OBC59.25-3.C-04A → OBC59.25-3C-04A.
+     t — тип: ob, sob, sb, obc. sob: true — комплектация из файла без сверки с КЖ2 (СОБ, СБ, OBC). */
   function blockKey(name) {
     // «BU69.29-O.L.S.-84A» (лишняя точка на листе) = BU69.29-O.L.S-84A
     let s = markLat(name).replace(/\s+/g, '').toUpperCase().replace(/\.+-/g, '-');
     const u = /\(U\)$/.test(s) || /^(?:\d+-\d*)?BKU\d/.test(s);
     s = s.replace(/\(U\)$/, '').replace(/\([^)]*\)/g, '');
+    const o = s.match(/(?<![A-Z])OBC(\d{2}.*)$/);
+    if (o) return {core: 'OBC' + o[1].replace(/-(\d)\.([A-Z])-/g, '-$1$2-'), sob: true, u: false, t: 'obc'};
+    const tk = s.match(/(?<![A-Z])TK-(.+)$/);
+    if (tk) return {core: 'TK-' + tk[1].replace(/^([A-Z])\.([A-Z])-/, '$1$2-'), sob: true, u: false, t: 'sb'};
     const m = s.match(BLOCK_TYPE);
     if (!m) return null;
-    if (isSob(m[0])) return {core: m[0], sob: true, u: false};
-    return {core: m[2].replace(/-\d+$/, ''), sob: false, u};
+    if (/O\.L\.[A-Z]/.test(m[0])) return {core: m[0], sob: true, u: false, t: 'sob'};
+    if (isSob(m[0])) return {core: m[0], sob: true, u: false, t: 'sb'};
+    return {core: m[2].replace(/-\d+$/, ''), sob: false, u, t: 'ob'};
   }
   // семейство изделия: ПНС, ВСП, НПК — то, что в КЖ2 привязано к блоку; остальное — прочая комплектация
   const famOf = m => /^PN[UC]-/.test(m) ? 'pns' : /^PVT-/.test(m) ? 'vsp' : /^PNF-/.test(m) ? 'npk' : 'other';
@@ -55,17 +64,32 @@
   const joinMark = t => t.replace(/\b([A-Za-z]{1,4}(?:-[A-Za-z]{1,3})?)\s*-\s*(?=\d)/g, '$1-')
     .replace(/\b([A-Za-z]{1,4}(?:-[A-Za-z]{1,3})?-\d[\w.-]*\d)\s([A-Za-z])(?=\s|$)/g, '$1$2')
     .replace(/\b[A-Za-z]{1,4}(?:-[A-Za-z]{1,3})?-\d[\w.-]*/g, w => w.toUpperCase());
+  // наименование без повтора марки из столбца «Поз.» и без ГОСТ в начале: «PS-436А Панель PS-436А» → «Панель PS-436А»
+  const cleanName = (name, m) => {
+    let n = name.replace(/^(РК\s*)?ГОСТ\s*[\d.*-]+\s+/, '');
+    const f = n.split(' ')[0];
+    if (f && n.length > f.length && joinMark(markLat(f)).toUpperCase() === m) n = n.slice(f.length + 1);
+    return n;
+  };
   function parseKitPage(items) {
     const L = lines(items);
     const ti = L.findIndex(l => /Спецификация\s*комплектации/i.test(lineText(l.items, l.fs)));
-    if (ti < 0) return null;
-    const title = L[ti];
-    const tx = (Math.min(...title.items.map(i => i.x0)) + Math.max(...title.items.map(i => i.x1))) / 2;
-    // шапка таблицы: «Поз.» … «Наименование» под заголовком
-    let hi = -1;
-    for (let i = ti + 1; i < Math.min(L.length, ti + 6); i++) if (/Поз/.test(lineText(L[i].items, L[i].fs)) && /Наименов/.test(lineText(L[i].items, L[i].fs))) { hi = i; break; }
+    const isHead = l => { const t = lineText(l.items, l.fs); return /Поз/.test(t) && /Наименов/.test(t); };
+    let hi = -1, tx, tfs;
+    if (ti >= 0) {
+      const title = L[ti];
+      tx = (Math.min(...title.items.map(i => i.x0)) + Math.max(...title.items.map(i => i.x1))) / 2; tfs = title.fs;
+      // шапка таблицы: «Поз.» … «Наименование» под заголовком
+      for (let i = ti + 1; i < Math.min(L.length, ti + 6); i++) if (isHead(L[i])) { hi = i; break; }
+    } else {
+      // СБ (техкоридоры TK, кровельные блоки): таблица «Поз. … Наименование» с разделом «Панели» ниже
+      hi = L.findIndex((l, i) => isHead(l) && L.slice(i + 1, i + 8).some(x => x.items.some(it => /^\s*Панели\s*$/i.test(it.str))));
+      if (hi >= 0) { const nm = L[hi].items.find(i => /Наименов/.test(i.str)); tx = (nm.x0 + nm.x1) / 2; tfs = L[hi].fs; }
+    }
     if (hi < 0) return null;
-    const head = L[hi].items.filter(i => Math.abs((i.x0 + i.x1) / 2 - tx) < Math.max(400, title.fs * 60));
+    // шапка в две строки («Кол-в / о», «Масса / ед.») — в СБ берём соседние строки шапки тоже
+    const headIts = ti >= 0 ? L[hi].items : L.filter(l => Math.abs(l.y - L[hi].y) < L[hi].fs * 2).flatMap(l => l.items);
+    const head = headIts.filter(i => Math.abs((i.x0 + i.x1) / 2 - tx) < Math.max(400, tfs * 60));
     const pad = L[hi].fs * 1.5;
     const posH = head.find(i => /Поз/.test(i.str)) || head[0];
     // таблица начинается со столбца «Поз.»: размеры чертежа левее (2200, 780…) в строки не попадают
@@ -74,14 +98,22 @@
     const res = {blocks: [], items: [], warn: []};
     let sect = 'a', lastY = L[hi].y, started = false;
     for (let i = hi + 1; i < L.length; i++) {
-      const its = L[i].items.filter(it => it.x0 >= xa && it.x1 <= xb);
+      const inT = l => l.items.filter(it => it.x0 >= xa && it.x1 <= xb);
+      let its = inT(L[i]);
+      // одна строка таблицы, набранная с небольшим сдвигом по высоте (марка и количество чуть ниже), — склеиваем
+      while (its.length && i + 1 < L.length) {
+        const nx = inT(L[i + 1]);
+        if (!nx.length || Math.min(...nx.map(x => x.oy)) - Math.max(...its.map(x => x.oy)) >= L[hi].fs * 0.45) break;
+        its = its.concat(nx); i++;
+      }
+      its.sort((a, b) => a.x0 - b.x0);
       if (!its.length) continue;
       if (started && L[i].y - lastY > L[i].fs * 6) break; // таблица кончилась
       lastY = L[i].y;
       const t = lineText(its, L[i].fs);
-      if (/^(Масса|ед\.|е$|кг|Примечани)/i.test(t) && !started) continue; // вторая строка шапки
-      if (/mΣ|Масса итого|^Примечание:/i.test(t)) break;
-      if (/^Сборные единицы/i.test(t)) { sect = 'a'; started = true; continue; }
+      if (!started && (/^(Масса|ед\.|е$|кг|Примечани)/i.test(t) || L[i].y - L[hi].y < L[hi].fs * 2)) continue; // вторая строка шапки
+      if (/mΣ|Масса итого|^Масса (изделий|блока)|^Примечание:/i.test(t)) break;
+      if (/^(Сборные единицы|Панели|Плиты)$/i.test(t) || /^Сборные единицы/i.test(t)) { sect = 'a'; started = true; continue; }
       if (/^(Детали|Стандартные изделия)/i.test(t)) { sect = 'd'; started = true; continue; }
       if (/^Материал/i.test(t)) { sect = 'm'; started = true; continue; }
       started = true;
@@ -112,7 +144,14 @@
       const m = words[mi];
       const q = words.slice(mi + 1).find(w => /^\d+$/.test(w));
       const name = joinMark(body.replace(/[\x00-\x1f]/g, '')).replace(/\s+[\d.,]+(\s+[\d.,]+)*(\s+\S{1,2})?$/, '').replace(/^\S*-STO\.\S+\s+/, '').trim();
-      res.items.push({m, name, qty: q ? +q : 1, kind: sect === 'd' ? 'd' : 'a', u});
+      res.items.push({m, name: cleanName(name, m), qty: q ? +q : 1, kind: sect === 'd' ? 'd' : 'a', u});
+    }
+    if (!res.blocks.length) { // СБ: строки «Блок» нет — марка из надписи листа («Техкоридор сборный TK-LH-23», штамп)
+      const found = new Set();
+      for (const l of L) for (const w of joinMark(markLat(lineText(l.items, l.fs))).toUpperCase().match(/(?<![A-Z])(?:TK-[A-Z.]+-[\w.]*\d[A-Z]?|(?:BKU|BU|BT|BK|BC|PMK|OBC)\d{2}[\w.-]*\d[A-Z]?)/g) || []) {
+        const k = blockKey(w); if (k && k.t !== 'ob') found.add(w);
+      }
+      res.blocks = [...found];
     }
     if (!res.blocks.length) res.warn.push('Не найдена строка «Блок …» в спецификации.');
     return res;
@@ -127,7 +166,7 @@
   }
   const tokens = s => String(s || '').split(/[,;\s]+/).map(x => markLat(x).toUpperCase().replace(/\([^)]*\)/g, '')).filter(Boolean).sort();
   const sameSet = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-  window.BLK_PARSE = {blockKey, parseKitPage, expectedKit, famOf, tokens, sameSet, isSob, markLat};
+  window.BLK_PARSE = {TYPE_NAME, blockKey, parseKitPage, expectedKit, famOf, tokens, sameSet, isSob, markLat};
   /* PARSE-END */
 
   /* ---------------- экран ---------------- */
@@ -186,7 +225,7 @@
   // кнопка на странице проекта
   const pb = document.createElement('button');
   pb.className = 'btn'; pb.id = 'pBlk'; pb.textContent = '🧩 Блоки (расшивка)';
-  pb.title = 'Комплектация блоков из их PDF: сверка с КЖ2 и комплектация СОБ';
+  pb.title = 'Комплектация блоков из их PDF: сверка с КЖ2 и комплектация СОБ, СБ, OBC';
   el('pXlsx').parentNode.insertBefore(pb, el('pXlsx'));
   pb.onclick = async () => { if (typeof confirmLeaveEdit === 'function' && !await confirmLeaveEdit()) return; openBlk(APP.cur, APP.section); };
 
@@ -225,6 +264,7 @@
     return D.blocks.rows.map(r => ({r, id: r._id, sec: r[iS], fl: r[iF], pos: r[iP], name: r[iN], uid: r[iU], pns: r[iPn], vsp: r[iV], npk: r[iNp], k: P.blockKey(r[iN])}));
   }
   const kitOf = core => B.kits.find(k => k.core === core);
+  const tnc = core => P.TYPE_NAME[(P.blockKey(core) || {}).t || 'ob'];
   const kitStr = (list, withQty = true) => list.map(x => x.m + (withQty && x.qty > 1 ? ' ×' + x.qty : '')).join(' · ');
   const famList = (list, f) => [...new Set(list.filter(x => P.famOf(x.m) === f).map(x => x.m))].sort();
   /* сверка строки справочника с файлом блока */
@@ -286,8 +326,8 @@
       const base = a.filter(x => !x.u), alt = a.filter(x => x.u), det = k ? k.items.filter(x => x.kind === 'd') : [];
       const files = k ? (k.files || []) : [];
       const st = !k ? '<span class="bk-b bk-warn">нет файла</span>' : !m.n ? '<span class="bk-b bk-mute">нет в КЖ2</span>'
-        : m.sob ? '<span class="bk-b bk-info">СОБ</span>' : m.diff ? `<span class="bk-b bk-bad">расхождений: ${m.diff}</span>` : `<span class="bk-b bk-ok">совпадает: ${m.ok}</span>`;
-      h += `<tr><td class="mono"><b>${esc(m.core)}</b>${m.sob ? ' <span class="bk-b bk-info">СОБ</span>' : ''}</td><td>${esc([...m.types].sort().join(', ') || '—')}${m.n ? ` <span class="muted small">· ${m.n} шт.</span>` : ''}</td>
+        : m.sob ? `<span class="bk-b bk-info">${tnc(m.core)}</span>` : m.diff ? `<span class="bk-b bk-bad">расхождений: ${m.diff}</span>` : `<span class="bk-b bk-ok">совпадает: ${m.ok}</span>`;
+      h += `<tr><td class="mono"><b>${esc(m.core)}</b>${m.sob ? ` <span class="bk-b bk-info">${tnc(m.core)}</span>` : ''}</td><td>${esc([...m.types].sort().join(', ') || '—')}${m.n ? ` <span class="muted small">· ${m.n} шт.</span>` : ''}</td>
         <td class="mono wrap">${esc(kitStr(base)) || '<span class="muted">—</span>'}</td><td class="mono wrap">${esc(kitStr(alt)) || '<span class="muted">—</span>'}</td>
         <td class="mono wrap muted">${esc(kitStr(det))}</td><td class="wrap small" title="${esc(files.join('\n'))}">${files.length ? esc(files.length === 1 ? files[0] : files.length + ' файла') + `<br><span class="muted">${esc(fmtAt(k.at))}${k.who ? ' · ' + esc(k.who) : ''}</span>` : ''}</td>
         <td>${st}</td>${isEd() ? `<td>${k ? `<button class="btn small" data-kdel="${esc(m.core)}" title="Удалить комплектацию этой марки">✕</button>` : ''}</td>` : ''}</tr>`;
@@ -322,16 +362,16 @@
       if (cnt('diff') > 1 && isEd() && B.filter !== 'nofile' && B.filter !== 'ok') h += `<p><button class="btn small" id="bkTakeAll">Взять из блока для всех расхождений секции (${cnt('diff')})</button></p>`;
     }
     const skipped = inSec.filter(b => !b.k).length;
-    if (skipped) h += `<p class="small muted">Не сверяются (не ОБ/СОБ, например OBC или TK): ${skipped} строк.</p>`;
+    if (skipped) h += `<p class="small muted">Марка не распознана, не сверяются: ${skipped} строк.</p>`;
 
-    // 3. СОБ
-    h += `<h2>3. Комплектация СОБ <span class="sub">секция ${esc(B.sec || '—')}; в КЖ2 её нет, берётся из файла блока</span></h2>`;
-    if (!sob.length) h += `<div class="empty">В секции нет СОБ.</div>`;
+    // 3. СОБ, СБ, OBC
+    h += `<h2>3. Комплектация СОБ, СБ, OBC <span class="sub">секция ${esc(B.sec || '—')}; в КЖ2 её нет, берётся из файла блока</span></h2>`;
+    if (!sob.length) h += `<div class="empty">В секции нет СОБ, СБ и OBC.</div>`;
     else {
-      h += `<table class="grid"><thead><tr><th class="num">Этаж</th><th class="num">Поз.</th><th>Наименование блока</th><th>Комплектация</th><th>Детали</th><th>Источник</th></tr></thead><tbody>`;
+      h += `<table class="grid"><thead><tr><th class="num">Этаж</th><th class="num">Поз.</th><th>Наименование блока</th><th>Тип</th><th>Комплектация</th><th>Детали</th><th>Источник</th></tr></thead><tbody>`;
       for (const b of sob) {
         const k = kitOf(b.k.core);
-        h += `<tr><td class="num">${esc(b.fl)}</td><td class="num">${esc(b.pos)}</td><td class="mono">${esc(b.name)}</td>
+        h += `<tr><td class="num">${esc(b.fl)}</td><td class="num">${esc(b.pos)}</td><td class="mono">${esc(b.name)}</td><td>${tnc(b.k.core)}</td>
           <td class="mono wrap">${k ? esc(kitStr(P.expectedKit(k, false))) : '<span class="muted">—</span>'}</td><td class="mono wrap muted">${k ? esc(kitStr(k.items.filter(x => x.kind === 'd'))) : ''}</td>
           <td>${k ? '<span class="bk-b bk-info">из файла блока</span>' : '<span class="bk-b bk-warn">нет файла блока</span>'}</td></tr>`;
       }
@@ -393,7 +433,7 @@
           const k = P.parseKitPage(items);
           if (!k) continue;
           let marks = k.blocks;
-          if (!marks.length) marks = (f.name.match(/(?<![A-Z])(?:BKU|BU|BT|BK|BC|PMK)\d{2}[\w.-]*/gi) || []).map(m => markLat(m).toUpperCase());
+          if (!marks.length) marks = (f.name.match(/(?<![A-Z])(?:(?:BKU|BU|BT|BK|BC|PMK|OBC)\d{2}[\w.-]*|TK-[\w.-]+)/gi) || []).map(m => markLat(m).toUpperCase());
           const cores = [...new Set(marks.map(m => (P.blockKey(m) || {}).core).filter(Boolean))];
           if (!cores.length) { r.warn.push(`лист ${pn}: не удалось определить марку блока`); continue; }
           if (cores.length > 1) r.warn.push(`лист ${pn}: на листе несколько марок (${cores.join(', ')}) — комплектация записана каждой`);
@@ -445,10 +485,10 @@
       h += '</tbody></table>';
       for (const k of kits) {
         const old = kitOf(k.core);
-        h += `<h4>${esc(k.core)}${k.sob ? ' <span class="bk-b bk-info">СОБ</span>' : ''}: спецификация комплектации блока</h4>
+        h += `<h4>${esc(k.core)}${k.sob ? ` <span class="bk-b bk-info">${tnc(k.core)}</span>` : ''}: спецификация комплектации блока</h4>
           <table class="grid"><thead><tr><th>Поз.</th><th>Наименование</th><th>Марка</th><th class="num">Кол.</th><th>Куда идёт</th></tr></thead><tbody>`;
         for (const x of k.items) {
-          const f = P.famOf(x.m), ft = {pns: 'ПНС', vsp: 'ВСП', npk: 'НПК', other: k.sob ? 'комплектация СОБ' : 'прочее'}[f];
+          const f = P.famOf(x.m), ft = {pns: 'ПНС', vsp: 'ВСП', npk: 'НПК', other: k.sob ? 'комплектация ' + tnc(k.core) : 'прочее'}[f];
           const rep = x.u ? (k.items.find(y => !y.u && y.kind === 'a' && P.famOf(y.m) === f && f !== 'other') || {}).m : '';
           h += `<tr class="${x.u ? 'u' : ''}"><td>${x.u ? '«U»' : x.kind === 'd' ? '—' : ''}</td><td class="wrap">${esc(x.name)}</td><td class="mono">${esc(x.m)}</td><td class="num">${x.qty}</td>
             <td class="wrap">${x.kind === 'd' ? '<span class="muted">деталь, для сведения</span>' : esc(ft) + (x.u ? (rep ? ` · вместо ${esc(rep)} при (U)` : ' · при (U)') : '')}</td></tr>`;
