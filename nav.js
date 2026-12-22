@@ -104,8 +104,9 @@
     return K.check(b, N.kits.list);
   }
   const kindOf = b => !b.k ? 'other' : b.k.sob ? 'sob' : b.k.u ? 'u' : 'ob';
-  const KIND = {ob: 'ОБ', sob: 'СОБ', u: 'вариант U', other: 'не сверяется (OBC, TK…)'};
-  const ST = {ok: 'сверено', diff: 'расхождение', nofile: 'нет файла блока', sob: 'СОБ: комплектация из файла', skip: 'не сверяется', none: '—'};
+  const KIND = {ob: 'ОБ', sob: 'СОБ', u: 'вариант U', other: 'марка не распознана'};
+  const kindName = b => kindOf(b) === 'sob' ? P.TYPE_NAME[b.k.t] || 'СОБ' : KIND[kindOf(b)];
+  const ST = {ok: 'сверено', diff: 'расхождение', nofile: 'нет файла блока', sob: 'комплектация из файла', skip: 'не сверяется', none: '—'};
   const badge = st => `<span class="nv-b ${st}">${esc(ST[st])}</span>`;
   const shortName = n => String(n || '').replace(/^\d+-\d*(?=[A-Z])/, '');
   const floorLabel = f => f === '00' ? 'ниже 00' : 'этаж';
@@ -130,7 +131,7 @@
       const pc = Math.round(s.kit * 100 / s.total);
       const el = document.createElement('span'); el.className = 'nv-bar';
       el.innerHTML = `<span class="nv-track"><i class="kit" style="width:${pc}%"></i></span><span class="nv-cap${s.kit ? '' : ' none'}">${s.kit ? `Файлы блоков: ${pc}% (${s.kit} из ${s.total})` : 'Файлы блоков не загружены'}</span>`;
-      el.title = 'Сколько блоков проекта (ОБ и СОБ) уже имеют комплектацию из файла блока';
+      el.title = 'Сколько блоков проекта (ОБ, СОБ, СБ, OBC) уже имеют комплектацию из файла блока';
       c.insertBefore(el, foot);
     });
   }
@@ -244,7 +245,7 @@
     const n = st => onFl.filter(b => st === 'sob' ? kindOf(b) === 'sob' : stOf(b).st === st).length;
     const i = fls.indexOf(N.floor), up = fls[i - 1], down = fls[i + 1];
     h += `<div class="nv-bar2"><h2>${N.floor === '00' ? 'Ниже 00' : 'Этаж ' + esc(N.floor)}</h2>
-      ${[['all', `Все ${onFl.length}`], ['sob', `СОБ ${n('sob')}`], ['diff', `Расхождения ${n('diff')}`], ['nofile', `Нет файла ${n('nofile')}`]]
+      ${[['all', `Все ${onFl.length}`], ['sob', `СОБ / СБ / OBC ${n('sob')}`], ['diff', `Расхождения ${n('diff')}`], ['nofile', `Нет файла ${n('nofile')}`]]
         .map(([f, t]) => `<button class="btn small${N.filter === f ? ' primary' : ''}" data-flt="${f}">${t}</button>`).join('')}
       <span style="flex:1"></span>
       ${down ? `<button class="btn small" data-fl="${esc(down)}">◀ ${down === '00' ? 'Ниже 00' : 'Этаж ' + esc(down)}</button>` : ''}
@@ -261,13 +262,13 @@
   const hit = b => N.hl && [b.name, b.uid, b.uname, b.pns, b.vsp].some(v => String(v || '').toLowerCase().includes(N.hl));
   function tile(b, pick) {
     const s = stOf(b).st, kd = kindOf(b);
-    const sub = [b.pns, b.vsp, b.npk].filter(Boolean).join(' · ') || (kd === 'sob' ? 'комплектация в файле блока' : '—');
+    const sub = [b.pns, b.vsp, b.npk].filter(Boolean).join(' · ') || (kd === 'sob' ? kindName(b) + ': комплектация в файле блока' : '—');
     return `<button class="nv-tile ${kd}${pick && pick.id === b.id ? ' on' : ''}${hit(b) ? ' hl' : ''}" data-pick="${b.id}" title="${esc(b.name)} — ${esc(ST[s])}">
       <span class="t1"><span>поз. ${esc(b.pos || '—')}${b.ed.length ? ' <span class="ed" title="Исправлено вручную">✎</span>' : ''}</span><i class="nv-dot ${s}"></i></span>
       <span class="t2">${esc(shortName(b.name))}</span><span class="t3">${esc(sub)}</span></button>`;
   }
-  const legend = () => `<div class="nv-leg"><span><i class="nv-sw"></i>ОБ</span><span><i class="nv-sw sob"></i>СОБ</span><span><i class="nv-sw u"></i>вариант U</span><span><i class="nv-sw other"></i>OBC / TK</span>
-    <span><i class="nv-dot ok"></i>сверено</span><span><i class="nv-dot diff"></i>расхождение</span><span><i class="nv-dot nofile"></i>нет файла блока</span><span><i class="nv-dot sob"></i>СОБ: из файла</span></div>`;
+  const legend = () => `<div class="nv-leg"><span><i class="nv-sw"></i>ОБ</span><span><i class="nv-sw sob"></i>СОБ / СБ / OBC</span><span><i class="nv-sw u"></i>вариант U</span><span><i class="nv-sw other"></i>марка не распознана</span>
+    <span><i class="nv-dot ok"></i>сверено</span><span><i class="nv-dot diff"></i>расхождение</span><span><i class="nv-dot nofile"></i>нет файла блока</span><span><i class="nv-dot sob"></i>СОБ / СБ / OBC: из файла</span></div>`;
 
   /* то, что берётся из файла блока: строки сверки и комплектация */
   const fams = [['pns', 'ПНС'], ['vsp', 'ВСП'], ['npk', 'НПК']];
@@ -288,7 +289,7 @@
     let h = `<div class="nv-card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
       <div><div class="nv-lab">Блок · ${b.fl === '00' ? 'ниже 00' : 'этаж ' + esc(b.fl)} · поз. ${esc(b.pos || '—')}</div><div class="nv-mark">${esc(b.name)}</div></div>
       <button class="nv-x" data-close="1" aria-label="Закрыть">✕</button></div>
-      <div class="nv-kv"><div><div class="nv-lab">Уникальный номер</div><span class="v">${esc(b.uid || '—')}</span></div><div><div class="nv-lab">Тип</div>${esc(KIND[kindOf(b)])}</div>
+      <div class="nv-kv"><div><div class="nv-lab">Уникальный номер</div><span class="v">${esc(b.uid || '—')}</span></div><div><div class="nv-lab">Тип</div>${esc(kindName(b))}</div>
       <div><div class="nv-lab">ПНС (КЖ2)</div><span class="v">${esc(b.pns || '—')}</span></div><div><div class="nv-lab">ВСП (КЖ2)</div><span class="v">${esc(b.vsp || '—')}</span></div>
       ${b.npk ? `<div><div class="nv-lab">НПК (КЖ2)</div><span class="v">${esc(b.npk)}</span></div>` : ''}</div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="nv-lab">Сверка с файлом блока</span>${badge(c.st)}</div>`;
@@ -325,11 +326,11 @@
     h += '<div class="nv-cols">';
     // сверка
     h += `<div class="nv-card"><h3>Сверка КЖ2 ↔ файл блока</h3>`;
-    if (!b.k) h += `<div class="nv-empty">Такие блоки (OBC, TK) с файлами блоков не сверяются.</div>`;
+    if (!b.k) h += `<div class="nv-empty">Марка этого блока не распознана, файл блока к нему не привязывается.</div>`;
     else if (!kitsReady()) h += `<div class="nv-empty">Загружаю комплектации…</div>`;
     else if (N.kits.err) h += `<div class="nv-empty">${esc(N.kits.err)}</div>`;
     else if (!kit) h += `<div class="nv-empty">Файл блока для марки <b class="mono">${esc(b.k.core)}</b> ещё не загружен.</div><div class="acts"><button class="btn small" data-blk="1">🧩 Загрузить файлы блоков</button></div>`;
-    else if (b.k.sob) h += `<div class="nv-empty">СОБ: в КЖ2 его комплектации нет, она берётся из файла блока (справа).</div>`;
+    else if (b.k.sob) h += `<div class="nv-empty">${esc(kindName(b))}: в КЖ2 его комплектации нет, она берётся из файла блока (справа).</div>`;
     else {
       h += `<table class="grid"><thead><tr><th></th><th>КЖ2</th><th>Файл блока${b.k.u ? ' (U)' : ''}</th><th></th></tr></thead><tbody>`;
       for (const [f, t] of fams) {
