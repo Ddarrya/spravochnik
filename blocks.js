@@ -48,10 +48,13 @@
   }, '').replace(/\s+/g, ' ').trim();
   const U_POS = /^["“”«»']*\s*U\s*["“”«»']*$/;
   const POS = /^(["“”«»']*\s*U\s*["“”«»']*|\d+(?:\.\d+)*|[A-Z]{1,3}-\d+)$/;
-  const MARK = /^[A-Z]{1,4}-\d[\w.-]*$/;
+  const MARK = /^[A-Z]{1,4}(?:-[A-Z]{1,3})?-\d[\w.-]*$/;
   /* Разбор одного листа. Возвращает null, если на листе нет «Спецификации комплектации блока». */
   // в части PDF марка разбита пробелами: «PS- 12.2 A», «PL-29.13-01 B» → PS-12.2A, PL-29.13-01B
-  const joinMark = t => t.replace(/\b([A-Z]{1,4})-\s+(?=\d)/g, '$1-').replace(/\b([A-Z]{1,4}-\d[\w.-]*\d)\s([A-Z])(?=\s|$)/g, '$1$2');
+  // марка разбита пробелами или со строчными: «PS- 12.2 A», «Ps-S -42 A», «PL-29.13-01 B» → PS-12.2A, PS-S-42A, PL-29.13-01B
+  const joinMark = t => t.replace(/\b([A-Za-z]{1,4}(?:-[A-Za-z]{1,3})?)\s*-\s*(?=\d)/g, '$1-')
+    .replace(/\b([A-Za-z]{1,4}(?:-[A-Za-z]{1,3})?-\d[\w.-]*\d)\s([A-Za-z])(?=\s|$)/g, '$1$2')
+    .replace(/\b[A-Za-z]{1,4}(?:-[A-Za-z]{1,3})?-\d[\w.-]*/g, w => w.toUpperCase());
   function parseKitPage(items) {
     const L = lines(items);
     const ti = L.findIndex(l => /Спецификация\s*комплектации/i.test(lineText(l.items, l.fs)));
@@ -102,7 +105,10 @@
       // в части PDF марка разбита пробелами: «PS- 12.2 A», «PL-29.13-01 B» → PS-12.2A, PL-29.13-01B
       const words = joinMark(clean).split(' ');
       const mi = words.findIndex(w => MARK.test(w));
-      if (mi < 0) continue; // без марки (перегородка 25 и т. п.)
+      if (mi < 0) { // без марки (перегородка 25 и т. п.): не берём, но показываем при загрузке
+        if (sect === 'a' && /[A-Za-zА-Яа-я]{3}/.test(body)) res.warn.push(`строка без распознанной марки не взята: «${body.replace(/[\x00-\x1f]/g, '').trim()}»`);
+        continue;
+      }
       const m = words[mi];
       const q = words.slice(mi + 1).find(w => /^\d+$/.test(w));
       const name = joinMark(body.replace(/[\x00-\x1f]/g, '')).replace(/\s+[\d.,]+(\s+[\d.,]+)*(\s+\S{1,2})?$/, '').replace(/^\S*-STO\.\S+\s+/, '').trim();
