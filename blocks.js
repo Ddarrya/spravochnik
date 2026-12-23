@@ -433,9 +433,17 @@
           const k = P.parseKitPage(items);
           if (!k) continue;
           let marks = k.blocks;
-          // марка в строке «Блок» не прочиталась целиком (в 87A в тексте только «BU») — берём из имени файла
-          if (!marks.some(m => P.blockKey(m))) marks = (f.name.replace(/\.pdf$/i, '').match(/(?<![A-Z])(?:(?:BKU|BU|BT|BK|BC|PMK|OBC)\d{2}[\w.-]*|TK-[\w.-]+)/gi) || []).map(m => markLat(m).toUpperCase());
-          if (marks.length && !k.blocks.some(m => P.blockKey(m))) r.warn.push(`лист ${pn}: марка блока взята из имени файла (${marks.join(', ')}) — на листе она не читается`);
+          const coreOf = m => (P.blockKey(m) || {}).core;
+          const byName = (f.name.replace(/\.pdf$/i, '').match(/(?<![A-Z])(?:(?:BKU|BU|BT|BK|BC|PMK|OBC)\d{2}[\w.-]*|TK-[\w.-]+)/gi) || []).map(m => markLat(m).toUpperCase()).filter(coreOf);
+          if (!marks.some(coreOf)) {
+            // марка в строке «Блок» не прочиталась целиком (в 87A в тексте только «BU») — берём из имени файла
+            marks = byName;
+            if (marks.length) r.warn.push(`лист ${pn}: марка блока взята из имени файла (${marks.join(', ')}) — на листе она не читается`);
+          } else if (byName.length && !marks.some(m => byName.some(n => coreOf(n) === coreOf(m)))) {
+            // в спецификации подписан другой блок (в 3.20L строки «Блок BU69-3.20R») — верим имени файла и предупреждаем
+            r.warn.push(`лист ${pn}: ⚠ в спецификации подписан блок ${[...new Set(marks.filter(coreOf))].join(', ')}, а файл назван ${byName.join(', ')}. Комплектация записана по имени файла — проверьте чертёж`);
+            marks = byName;
+          }
           const cores = [...new Set(marks.map(m => (P.blockKey(m) || {}).core).filter(Boolean))];
           if (!cores.length) { r.warn.push(`лист ${pn}: не удалось определить марку блока`); continue; }
           if (cores.length > 1) r.warn.push(`лист ${pn}: на листе несколько марок (${cores.join(', ')}) — комплектация записана каждой`);
